@@ -21,6 +21,11 @@ export type Policy = {
   summary: string;
   support: string;
   operator: string;
+  /** 온통청년 대분류·중분류(콤마로 여러 개가 올 수 있다). 정책 DB에서 분류로 거를 때 쓴다(D18) */
+  majors: string[];
+  minors: string[];
+  /** 원본 최종 수정 시각("2026-11-05 17:16:25"). 바뀐 정책만 다시 처리할 때 쓴다(D18) */
+  modifiedAt: string;
   /** 대상 시군구 코드. 시군구 전용이면 몇 개, 전국이면 수백 개. */
   regionCodes: string[];
   age: AgeRange;

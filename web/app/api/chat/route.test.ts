@@ -9,7 +9,6 @@ const PROFILE = { age: 26, sggCode: "11110", job: "0013003", incomeBand: "2천�
 const SECRETS = ["YC_SECRET_KEY", "GROQ_SECRET_KEY"];
 const SUBSIDY = readSample("youthcenter/probe_kywd_subsidy.json");
 
-type Llm = (call: number) => Response;
 const llmJson = (json: unknown) => Response.json({ choices: [{ message: { content: JSON.stringify(json) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
 /** Response 본문은 한 번만 읽을 수 있어서 부를 때마다 새로 만든다 */
 const understood = () => llmJson({ major: "일자리", minor: null, keyword: "보조금", terms: ["지원금"] });

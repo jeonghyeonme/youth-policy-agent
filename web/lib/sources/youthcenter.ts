@@ -65,6 +65,9 @@ export const parsePolicy = (raw: RawPolicy): Policy => {
     summary: text(raw, "plcyExplnCn"),
     support: text(raw, "plcySprtCn"),
     operator: text(raw, "operInstCdNm") || text(raw, "sprvsnInstCdNm"),
+    majors: list(raw, "lclsfNm"),
+    minors: list(raw, "mclsfNm"),
+    modifiedAt: text(raw, "lastMdfcnDt"),
     regionCodes: list(raw, "zipCd"),
     age: max > 0 ? { min, max } : null,
     jobCodes: list(raw, "jobCd"),
@@ -106,18 +109,17 @@ export const cacheKey = (query: PolicyQuery): string =>
 
 const cache = createTtlCache<PolicyPage>(10 * 60_000);
 
-/** 정책 첫 페이지(최대 100건)를 가져온다. D9 1단계로 요청을 좁히면 대부분 한 페이지에 들어온다(실측 73건). */
-export const fetchPolicies = async (
+/** 한 페이지를 가져온다(캐시 없음). 질문 처리(fetchPolicies)와 정책 DB 적재(D18)가 함께 쓴다. */
+export const fetchPage = async (
   query: PolicyQuery,
   apiKey: string,
+  page = 1,
   fetchImpl: typeof fetch = fetch,
+  timeoutMs = TIMEOUT_MS,
 ): Promise<PolicyPage> => {
-  const key = cacheKey(query);
-  const hit = cache.get(key);
-  if (hit) return hit;
   let res: Response;
   try {
-    res = await fetchImpl(buildUrl(query, apiKey), { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    res = await fetchImpl(buildUrl(query, apiKey, page), { signal: AbortSignal.timeout(timeoutMs) });
   } catch (e) {
     throw new PublicApiError(e instanceof Error && e.name === "TimeoutError" ? "온통청년 API 시간 초과" : "온통청년 API 연결 실패");
   }
@@ -125,7 +127,15 @@ export const fetchPolicies = async (
   const body: unknown = await res.json().catch(() => {
     throw new PublicApiError("온통청년 응답이 JSON이 아니다");
   });
-  const page = parseResponse(body);
+  return parseResponse(body);
+};
+
+/** 정책 첫 페이지(최대 100건)를 가져온다. D9 1단계로 요청을 좁히면 대부분 한 페이지에 들어온다(실측 73건). */
+export const fetchPolicies = async (query: PolicyQuery, apiKey: string, fetchImpl: typeof fetch = fetch): Promise<PolicyPage> => {
+  const key = cacheKey(query);
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const page = await fetchPage(query, apiKey, 1, fetchImpl);
   cache.set(key, page);
   return page;
 };
