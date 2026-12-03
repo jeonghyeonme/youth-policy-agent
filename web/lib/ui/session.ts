@@ -1,8 +1,9 @@
 // 대화는 브라우저 sessionStorage에만 둔다(D11, D21). 서버·DB에는 저장하지 않는다.
-import type { ChatRequest, ChatResponse } from "../chat/types.ts";
+import type { Answer, ChatRequest, ChatResponse } from "../chat/types.ts";
 
 export type Profile = ChatRequest["profile"];
-export type Turn = { question: string; result: { ok: true; data: ChatResponse } | { ok: false; message: string } };
+/** answered가 있으면 앞 턴 확인 질문에 답해 다시 판정한 턴이다(D21). question은 처음 질문 그대로 */
+export type Turn = { question: string; answered?: { name: string; question: string; answer: Answer }[]; result: { ok: true; data: ChatResponse } | { ok: false; message: string } };
 export type Saved = { profile: Profile | null; turns: Turn[] };
 
 export const KEY = "youth-policy-chat";

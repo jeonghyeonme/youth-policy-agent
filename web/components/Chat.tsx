@@ -1,13 +1,14 @@
 "use client";
 // 채팅 화면(T9). 조건은 선택지로만 받고(D10), 대화는 이 브라우저의 sessionStorage에만 둔다(D11, D21).
 import { useState, useSyncExternalStore } from "react";
-import type { Card, ChatResponse } from "@/lib/chat/types.ts";
+import { ANSWERS } from "@/lib/chat/types.ts";
+import type { Answer, Card, ChatResponse } from "@/lib/chat/types.ts";
 import type { Verdict } from "@/lib/policy/types.ts";
 import { AGES, HOUSEHOLDS, HOUSINGS, INCOMES, JOBS, MARITAL, REGIONS, SCHOOLS } from "@/lib/ui/options.ts";
 import type { Option } from "@/lib/ui/options.ts";
 import { sendChat } from "@/lib/ui/send.ts";
 import { load, save } from "@/lib/ui/session.ts";
-import type { Profile, Saved } from "@/lib/ui/session.ts";
+import type { Profile, Saved, Turn } from "@/lib/ui/session.ts";
 
 type Draft = Record<"age" | "sggCode" | "job" | "school" | "marital" | "incomeBand" | "housing" | "householdSize", string>;
 
@@ -80,6 +81,19 @@ function ChatScreen({ initial }: { initial: Saved }) {
     setPending(false);
   };
 
+  /** 확인 질문에 답한 정책만 다시 판정한다(D21). 새 검색·이해 단계 없이 앞 턴의 요청값을 그대로 보낸다 */
+  const followUp = async (turn: Turn, data: ChatResponse, picked: Record<string, Answer>) => {
+    if (!profile || pending) return;
+    const cards = data.cards.filter((c) => picked[c.id] && c.askUser);
+    if (cards.length === 0) return;
+    setPending(true);
+    const answers = cards.map((c) => ({ policyId: c.id, question: c.askUser!, answer: picked[c.id] }));
+    const result = await sendChat({ question: turn.question, profile, followUp: { query: { major: data.query.major, minor: data.query.minor, keyword: data.query.keyword }, answers } });
+    const answered = cards.map((c) => ({ name: c.name, question: c.askUser!, answer: picked[c.id] }));
+    update({ profile, turns: [...saved.turns, { question: turn.question, answered, result }] });
+    setPending(false);
+  };
+
   const field = (key: keyof Draft) => ({
     value: draft[key],
     onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setDraft({ ...draft, [key]: e.target.value }),
@@ -137,8 +151,21 @@ function ChatScreen({ initial }: { initial: Saved }) {
       <ol className="flex flex-col gap-6" aria-live="polite">
         {saved.turns.map((t, i) => (
           <li key={i} className="flex flex-col gap-3">
-            <p className="self-end rounded-2xl bg-zinc-900 px-4 py-2 text-white dark:bg-zinc-100 dark:text-zinc-900">{t.question}</p>
-            {t.result.ok ? <Answer data={t.result.data} /> : <p className="rounded-lg bg-orange-50 px-4 py-3 text-orange-900 dark:bg-orange-950 dark:text-orange-100">{t.result.message}</p>}
+            {t.answered ? (
+              <div className="self-end rounded-2xl bg-zinc-900 px-4 py-2 text-white dark:bg-zinc-100 dark:text-zinc-900">
+                <p>확인 질문에 답했어요</p>
+                <ul className="mt-1 text-sm opacity-80">
+                  {t.answered.map((a) => (
+                    <li key={a.name}>
+                      {a.name}: {a.answer}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="self-end rounded-2xl bg-zinc-900 px-4 py-2 text-white dark:bg-zinc-100 dark:text-zinc-900">{t.question}</p>
+            )}
+            {t.result.ok ? <Answer data={t.result.data} reJudged={Boolean(t.answered)} busy={pending} onFollowUp={(picked) => t.result.ok && followUp(t, t.result.data, picked)} /> : <p className="rounded-lg bg-orange-50 px-4 py-3 text-orange-900 dark:bg-orange-950 dark:text-orange-100">{t.result.message}</p>}
           </li>
         ))}
         {pending && <li className="text-zinc-500">정책을 찾고 자격을 확인하고 있어요. 10초 정도 걸려요…</li>}
@@ -228,7 +255,8 @@ const VERDICT: Record<Verdict, { label: string; className: string }> = {
 
 const ORDER: Record<Verdict, number> = { 가능: 0, "확인 필요": 1, 불가: 2 };
 
-function Answer({ data }: { data: ChatResponse }) {
+function Answer({ data, reJudged, busy, onFollowUp }: { data: ChatResponse; reJudged: boolean; busy: boolean; onFollowUp: (picked: Record<string, Answer>) => void }) {
+  const [picked, setPicked] = useState<Record<string, Answer>>({});
   if (data.cards.length === 0) {
     return <p className="rounded-lg bg-zinc-100 px-4 py-3 dark:bg-zinc-900">조건에 맞는 정책을 찾지 못했어요. 질문을 바꾸거나 내 조건을 다시 확인해 주세요.</p>;
   }
@@ -237,17 +265,27 @@ function Answer({ data }: { data: ChatResponse }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        조건에 맞는 정책 {data.matched}건 중 {data.cards.length}건을 살펴봤어요. 받을 수 있어 보여요 {count("가능")}건 · 확인 필요 {count("확인 필요")}건 · 해당 안 됨 {count("불가")}건
+        {reJudged ? "답을 반영해 다시 판정했어요." : `조건에 맞는 정책 ${data.matched}건 중 ${data.cards.length}건을 살펴봤어요.`} 받을 수 있어 보여요 {count("가능")}건 · 확인 필요 {count("확인 필요")}건 · 해당 안 됨 {count("불가")}건
       </p>
       {cards.map((c) => (
-        <PolicyCard key={c.id} card={c} />
+        <PolicyCard key={c.id} card={c} picked={picked[c.id]} onPick={(a) => setPicked({ ...picked, [c.id]: a })} />
       ))}
+      {Object.keys(picked).length > 0 && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onFollowUp(picked)}
+          className="self-start rounded-xl bg-zinc-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900"
+        >
+          답한 {Object.keys(picked).length}건으로 다시 판정하기
+        </button>
+      )}
       {data.more > 0 && <p className="text-sm text-zinc-500">비슷한 정책이 {data.more}건 더 있어요. 질문을 더 구체적으로 하면 다른 정책을 볼 수 있어요.</p>}
     </div>
   );
 }
 
-function PolicyCard({ card }: { card: Card }) {
+function PolicyCard({ card, picked, onPick }: { card: Card; picked?: Answer; onPick: (a: Answer) => void }) {
   const v = VERDICT[card.verdict];
   return (
     <article className="flex flex-col gap-2 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
@@ -258,7 +296,24 @@ function PolicyCard({ card }: { card: Card }) {
       <h3 className="font-semibold">{card.name}</h3>
       <p className="text-xs text-zinc-500">{card.operator}</p>
       <p className="text-sm">{card.reason}</p>
-      {card.askUser && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">확인할 것: {card.askUser}</p>}
+      {card.askUser && (
+        <div className="flex flex-col gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          <p>확인할 것: {card.askUser}</p>
+          <div className="flex gap-2" role="group" aria-label={`${card.name} 확인 질문 답`}>
+            {ANSWERS.map((a) => (
+              <button
+                key={a}
+                type="button"
+                aria-pressed={picked === a}
+                onClick={() => onPick(a)}
+                className={`rounded-full border px-3 py-0.5 ${picked === a ? "border-amber-900 bg-amber-900 text-amber-50 dark:border-amber-100 dark:bg-amber-100 dark:text-amber-950" : "border-amber-300 dark:border-amber-700"}`}
+              >
+                {a}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <details className="text-sm text-zinc-600 dark:text-zinc-400">
         <summary className="cursor-pointer">지원 내용</summary>
         <p className="mt-1 whitespace-pre-line">{card.support}</p>

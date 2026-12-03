@@ -1,14 +1,17 @@
 // 질문 한 턴: 이해(LLM) → 온통청년 호출 → 필터·순위(D9) → 코드 판정 + 서술형 판정(D10) → 카드.
+// 이어지는 대화(D21): 확인 질문에 답하면 그 정책만 다시 판정한다(reJudge). 이해 단계·새 검색 없이 앞 턴 요청을 다시 쓴다.
 // 외부 호출(온통청년, Groq)은 인자로 받는다. 테스트는 가짜를 넣는다.
 import type { ChatJson } from "../llm/client.ts";
 import { estimateTokens, judge, judgeMessages } from "../llm/judge.ts";
+import type { Answered, Judgement } from "../llm/judge.ts";
 import { understand } from "../llm/understand.ts";
 import { codeCheck, merge } from "../policy/codeVerdict.ts";
+import type { Finding } from "../policy/codeVerdict.ts";
 import { dedupe, passesFilter } from "../policy/filter.ts";
 import { TOP_N, top } from "../policy/rank.ts";
 import type { Policy, Profile } from "../policy/types.ts";
 import type { PolicyPage, PolicyQuery } from "../sources/youthcenter.ts";
-import type { Card, ChatRequest, ChatResponse } from "./types.ts";
+import type { Card, ChatRequest, ChatResponse, FollowUp } from "./types.ts";
 
 export type Deps = {
   chat: ChatJson;
@@ -28,6 +31,20 @@ const toProfile = (p: ChatRequest["profile"]): Profile => ({
   school: p.school,
   marital: p.marital,
   special: p.special,
+});
+
+const MISSING: Judgement = { verdict: "확인 필요", reason: "판정 결과를 받지 못했다", askUser: null };
+
+const toCard = (p: Policy, f: Finding): Card => ({
+  id: p.id,
+  name: p.name,
+  operator: p.operator,
+  support: p.support.slice(0, 200),
+  verdict: f.verdict,
+  reason: f.reason,
+  askUser: f.askUser,
+  applyEnd: ymd(p.applyEnd),
+  url: p.url,
 });
 
 const ymd = (d: Date | null): string | null =>
@@ -53,21 +70,7 @@ export const answer = async (req: ChatRequest, deps: Deps): Promise<ChatResponse
   deps.trace?.({ matched, picked });
 
   const judged = picked.length > 0 ? await judge(req.profile, picked, deps.chat) : new Map();
-  const cards: Card[] = picked.map((p) => {
-    const llm = judged.get(p.id) ?? { verdict: "확인 필요" as const, reason: "판정 결과를 받지 못했다", askUser: null };
-    const { verdict, reason, askUser } = merge(codeCheck(p, profile), llm);
-    return {
-      id: p.id,
-      name: p.name,
-      operator: p.operator,
-      support: p.support.slice(0, 200),
-      verdict,
-      reason,
-      askUser,
-      applyEnd: ymd(p.applyEnd),
-      url: p.url,
-    };
-  });
+  const cards = picked.map((p) => toCard(p, merge(codeCheck(p, profile), judged.get(p.id) ?? MISSING)));
 
   return {
     query: { major: u.major, minor: u.minor, keyword: u.keyword, terms: u.terms },
@@ -75,4 +78,44 @@ export const answer = async (req: ChatRequest, deps: Deps): Promise<ChatResponse
     cards,
     more: matched.length - cards.length,
   };
+};
+
+/**
+ * 서버가 낸 확인 질문(특화 요건·모르는 코드 값)은 규칙으로 푼다: "예"면 그 요건을 충족한 것으로, "아니오"면 "불가".
+ * 질문 문구가 지금 서버가 내는 질문과 같을 때만 서버 질문으로 본다. 나머지는 LLM이 낸 질문이라 LLM에 답과 함께 넘긴다.
+ */
+const resolveCode = (code: Finding | null, answers: FollowUp["answers"]): { code: Finding | null; rest: FollowUp["answers"] } => {
+  const mine = code?.askUser ? answers.find((a) => a.question === code.askUser) : undefined;
+  const rest = answers.filter((a) => a !== mine);
+  if (!code || !mine || mine.answer === "모름") return { code, rest };
+  if (mine.answer === "예") return { code: null, rest };
+  return { code: { verdict: "불가", reason: `확인 질문에 "아니오"라고 답했다(${code.reason})`, askUser: null }, rest };
+};
+
+/** 이어지는 대화(D21): 답한 정책만 다시 판정한다. 정책을 못 찾으면(마감·데이터 변경) 그 카드는 뺀다. */
+export const reJudge = async (req: ChatRequest & { followUp: FollowUp }, deps: Deps): Promise<ChatResponse> => {
+  const { query, answers } = req.followUp;
+  const profile = toProfile(req.profile);
+  const ids = [...new Set(answers.map((a) => a.policyId))];
+
+  const base: PolicyQuery = { zipCd: req.profile.sggCode, lclsfNm: query.major };
+  const narrowed: PolicyQuery = { ...base, mclsfNm: query.minor ?? undefined, plcyKywdNm: query.keyword ?? undefined };
+  const found = new Map<string, Policy>();
+  for (const q of query.minor || query.keyword ? [narrowed, base] : [base]) {
+    if (ids.every((id) => found.has(id))) break;
+    for (const p of (await deps.fetchPolicies(q)).policies) if (ids.includes(p.id)) found.set(p.id, p);
+  }
+  const policies = ids.flatMap((id) => found.get(id) ?? []);
+
+  const resolved = new Map(policies.map((p) => [p.id, resolveCode(codeCheck(p, profile), answers.filter((a) => a.policyId === p.id))]));
+  const toJudge = policies.filter((p) => resolved.get(p.id)!.code?.verdict !== "불가");
+  const answered: Answered = new Map(toJudge.map((p) => [p.id, resolved.get(p.id)!.rest.map(({ question, answer }) => ({ question, answer }))]));
+  deps.trace?.({ matched: policies, picked: toJudge });
+
+  const judged = toJudge.length > 0 ? await judge(req.profile, toJudge, deps.chat, answered) : new Map<string, Judgement>();
+  const cards = policies.map((p) => {
+    const { code } = resolved.get(p.id)!;
+    return toCard(p, code?.verdict === "불가" ? code : merge(code, judged.get(p.id) ?? MISSING));
+  });
+  return { query: { ...query, terms: [] }, matched: cards.length, cards, more: 0 };
 };

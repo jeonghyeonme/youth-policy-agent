@@ -41,7 +41,7 @@ npm run lint && npm run typecheck && npm test && npm run build
 | `lib/llm/client.ts` | LLM 호출(fetch, JSON 모드), 한도 오류. 업체 표(Groq 기본, Gemini·OpenRouter·NVIDIA는 비교용)와 환경변수로 고르기 | D5, D7, D23 |
 | `lib/chat/types.ts` | `api/chat` 요청·응답 형식 — 고정, 바꾸려면 PM 승인 | D14 |
 | `lib/chat/validate.ts` | 요청 본문 검증 | |
-| `lib/chat/answer.ts` | 질문 한 턴: 이해 → 온통청년 → 필터·순위 → 코드 판정 + 서술형 판정 → 카드 | D9, D10 |
+| `lib/chat/answer.ts` | 질문 한 턴: 이해 → 온통청년 → 필터·순위 → 코드 판정 + 서술형 판정 → 카드. `reJudge`: 확인 질문에 답한 정책만 다시 판정 | D9, D10, D21 |
 | `app/api/chat/route.ts` | `POST /api/chat`. 키는 여기서만 읽고, 요청 내용은 로그에 남기지 않는다 | D11 |
 | `app/page.tsx`, `components/Chat.tsx` | 채팅 화면: 조건 선택지, 질문, 판정 카드, "N건 더 있음". 대화는 sessionStorage에만 | T9, D10, D11, D21 |
 | `lib/ui/options.ts` | 화면 선택지. 지역은 지금 서울 25개 구만 | D10 |
