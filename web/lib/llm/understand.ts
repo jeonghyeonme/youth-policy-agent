@@ -1,6 +1,6 @@
 // D9 1단계: 질문에서 온통청년 분류(대분류·중분류·정책 키워드)와 순위용 단어를 고른다.
 // 고른 값은 코드정의서 목록으로 다시 검증한다. 목록 밖이면 버린다.
-import type { ChatJson, Message } from "./groq.ts";
+import type { ChatJson, Message } from "./client.ts";
 import { KEYWORD, MAJOR, MINOR, pick } from "./vocab.ts";
 import type { Keyword, Major, Minor } from "./vocab.ts";
 

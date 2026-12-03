@@ -4,7 +4,7 @@
 import type { ChatRequest } from "../chat/types.ts";
 import { medianIncomeTable } from "../policy/medianIncome.ts";
 import type { Policy, Verdict } from "../policy/types.ts";
-import type { ChatJson, Message } from "./groq.ts";
+import type { ChatJson, Message } from "./client.ts";
 
 export type Judgement = { verdict: Verdict; reason: string; askUser: string | null };
 

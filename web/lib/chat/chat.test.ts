@@ -5,7 +5,7 @@ import { answer, JUDGE_INPUT_BUDGET } from "./answer.ts";
 import type { Deps } from "./answer.ts";
 import { BadRequest, parseChatRequest } from "./validate.ts";
 import type { ChatRequest } from "./types.ts";
-import type { ChatJson, Message } from "../llm/groq.ts";
+import type { ChatJson, Message } from "../llm/client.ts";
 import { estimateTokens, judgeMessages, parseJudgements } from "../llm/judge.ts";
 import { parseUnderstanding } from "../llm/understand.ts";
 import { medianIncomeTable } from "../policy/medianIncome.ts";

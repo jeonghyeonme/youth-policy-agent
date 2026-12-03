@@ -1,15 +1,15 @@
-// 대화 한 턴. 키는 여기서만 읽는다(D11). 요청 본문(질문·선택값)을 로그에 남기지 않는다(AGENTS.md "개인정보", D10).
+// 대화 한 턴. 키는 여기서만 읽는다(D11). LLM 업체는 LLM_PROVIDER로 고르고 기본은 Groq다(D7, D23). 요청 본문(질문·선택값)을 로그에 남기지 않는다(AGENTS.md "개인정보", D10).
 import { answer } from "@/lib/chat/answer.ts";
 import { BadRequest, parseChatRequest } from "@/lib/chat/validate.ts";
-import { groqChatJson, RateLimitError } from "@/lib/llm/groq.ts";
+import { chatJson, llmFromEnv, RateLimitError } from "@/lib/llm/client.ts";
 import { fetchPolicies } from "@/lib/sources/youthcenter.ts";
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
 
 export async function POST(request: Request) {
   const youthKey = process.env.YOUTHCENTER_API_KEY;
-  const groqKey = process.env.GROQ_API_KEY;
-  if (!youthKey || !groqKey) return error(500, "서버 설정이 끝나지 않았습니다");
+  const llm = llmFromEnv(process.env);
+  if (!youthKey || "error" in llm) return error(500, "서버 설정이 끝나지 않았습니다");
 
   let req;
   try {
@@ -20,7 +20,7 @@ export async function POST(request: Request) {
 
   try {
     const result = await answer(req, {
-      chat: groqChatJson(groqKey),
+      chat: chatJson(llm),
       fetchPolicies: (query) => fetchPolicies(query, youthKey),
       today: new Date(),
     });

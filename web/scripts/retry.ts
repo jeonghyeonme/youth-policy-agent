@@ -1,6 +1,6 @@
 // 스크립트 전용: 분당 한도(429)에 걸리면 안내된 시간만큼 기다렸다가 다시 부른다. 서버(api/chat)는 기다리지 않고 503을 돌려준다.
-import { RateLimitError } from "../lib/llm/groq.ts";
-import type { ChatJson } from "../lib/llm/groq.ts";
+import { RateLimitError } from "../lib/llm/client.ts";
+import type { ChatJson } from "../lib/llm/client.ts";
 
 export const retryOnRateLimit =
   (chat: ChatJson, attempts = 3): ChatJson =>

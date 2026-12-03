@@ -1,6 +1,6 @@
 // 질문 한 턴: 이해(LLM) → 온통청년 호출 → 필터·순위(D9) → 코드 판정 + 서술형 판정(D10) → 카드.
 // 외부 호출(온통청년, Groq)은 인자로 받는다. 테스트는 가짜를 넣는다.
-import type { ChatJson } from "../llm/groq.ts";
+import type { ChatJson } from "../llm/client.ts";
 import { estimateTokens, judge, judgeMessages } from "../llm/judge.ts";
 import { understand } from "../llm/understand.ts";
 import { codeCheck, merge } from "../policy/codeVerdict.ts";

@@ -1,9 +1,9 @@
 // 사람이 로컬에서 실제 키로 질문 한 턴을 돌려 보는 스크립트(AI 도구는 실행하지 않는다, AGENTS.md "API 키").
 //   cd web && node --env-file=../.env scripts/try-question.ts A   (저장소 루트의 .env를 쓴다)
-// 질문 하나에 온통청년 최대 2회, Groq 2회를 부른다. 결과 JSON을 화면에 찍는다(키는 찍지 않는다).
+// 질문 하나에 온통청년 최대 2회, LLM 2회를 부른다. 업체는 LLM_PROVIDER(기본 groq). 결과 JSON을 화면에 찍는다(키는 찍지 않는다).
 import { answer } from "../lib/chat/answer.ts";
 import type { ChatRequest } from "../lib/chat/types.ts";
-import { groqChatJson } from "../lib/llm/groq.ts";
+import { chatJson, llmFromEnv } from "../lib/llm/client.ts";
 import { retryOnRateLimit } from "./retry.ts";
 import { fetchPolicies } from "../lib/sources/youthcenter.ts";
 
@@ -22,14 +22,15 @@ const QUESTIONS: Record<string, ChatRequest> = {
 const key = process.argv[2] ?? "A";
 const req = QUESTIONS[key];
 const youthKey = process.env.YOUTHCENTER_API_KEY;
-const groqKey = process.env.GROQ_API_KEY;
-if (!req || !youthKey || !groqKey) {
-  console.error("사용법: node --env-file=../.env scripts/try-question.ts A|B  (.env에 YOUTHCENTER_API_KEY, GROQ_API_KEY 필요)");
+const llm = llmFromEnv(process.env);
+if (!req || !youthKey || "error" in llm) {
+  console.error("사용법: node --env-file=../.env scripts/try-question.ts A|B  (.env에 YOUTHCENTER_API_KEY와 LLM 키 필요)");
+  if ("error" in llm) console.error(llm.error);
   process.exit(1);
 }
 
 const usage: unknown[] = [];
-const chat = retryOnRateLimit(groqChatJson(groqKey));
+const chat = retryOnRateLimit(chatJson(llm));
 const started = Date.now();
 const result = await answer(req, {
   chat: async (messages, options) => {
@@ -40,4 +41,4 @@ const result = await answer(req, {
   fetchPolicies: (query) => fetchPolicies(query, youthKey),
   today: new Date(),
 });
-console.log(JSON.stringify({ question: key, seconds: (Date.now() - started) / 1000, groqUsage: usage, result }, null, 2));
+console.log(JSON.stringify({ question: key, seconds: (Date.now() - started) / 1000, provider: llm.provider.id, model: llm.model, usage, result }, null, 2));

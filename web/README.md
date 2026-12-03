@@ -38,7 +38,7 @@ npm run lint && npm run typecheck && npm test && npm run build
 | `lib/llm/vocab.ts` | LLM이 고를 수 있는 분류 값(코드정의서). 목록 밖 값은 API로 보내지 않는다 | AGENTS.md "개인정보" |
 | `lib/llm/understand.ts` | 질문 → 대분류·중분류·정책 키워드·순위용 단어 | D9 1단계 |
 | `lib/llm/judge.ts` | 서술형 자격 판정 프롬프트와 결과 해석 | D10 2단계 |
-| `lib/llm/groq.ts` | Groq 호출(fetch, JSON 모드), 한도 오류 | D5, D7 |
+| `lib/llm/client.ts` | LLM 호출(fetch, JSON 모드), 한도 오류. 업체 표(Groq 기본, Gemini·OpenRouter·NVIDIA는 비교용)와 환경변수로 고르기 | D5, D7, D23 |
 | `lib/chat/types.ts` | `api/chat` 요청·응답 형식 — 고정, 바꾸려면 PM 승인 | D14 |
 | `lib/chat/validate.ts` | 요청 본문 검증 | |
 | `lib/chat/answer.ts` | 질문 한 턴: 이해 → 온통청년 → 필터·순위 → 코드 판정 + 서술형 판정 → 카드 | D9, D10 |
@@ -68,4 +68,4 @@ node --env-file=../.env scripts/run-eval.ts > ../experiments/eval/runs/<날짜>-
 
 ## 환경변수
 
-`.env.example`(저장소 루트)의 이름을 쓴다. 서버가 쓰는 것은 `YOUTHCENTER_API_KEY`, `GROQ_API_KEY`. 로컬 `npm run dev`는 `web/.env.local`, 스크립트는 루트 `.env`, 배포는 Vercel 환경변수. 키 값은 커밋하지 않는다.
+`.env.example`(저장소 루트)의 이름을 쓴다. 서버가 쓰는 것은 `YOUTHCENTER_API_KEY`, `GROQ_API_KEY`. `LLM_PROVIDER`·`LLM_MODEL`을 비우면 Groq `openai/gpt-oss-120b`다(D7). 다른 업체(`gemini`, `openrouter`, `nvidia`)는 평가 세트 비교용이고(D23), 배포 서버의 업체를 바꾸는 것은 비교 결과를 보고 새 결정으로 한다. 로컬 `npm run dev`는 `web/.env.local`, 스크립트는 루트 `.env`, 배포는 Vercel 환경변수. 키 값은 커밋하지 않는다.
