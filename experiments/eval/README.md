@@ -19,11 +19,14 @@ cd web
 ```
 
 ```bash
-node --env-file=../.env scripts/run-eval.ts > ../experiments/eval/runs/2026-12-03-groq.json
+node --env-file=../.env scripts/run-eval.ts --out ../experiments/eval/runs/2026-12-03-groq.json
 ```
 
+- `--out`은 폴더가 없으면 만들고 UTF-8로 저장한다. Windows PowerShell에서 `>`로 저장하면 UTF-16 파일이 되니 `--out`을 쓴다.
+- 반드시 저장소의 `web` 폴더 안에서 실행한다(`../experiments`가 저장소의 `experiments`를 가리켜야 한다).
+
 - 질문 하나에 온통청년 최대 2회, LLM 2회. 10개면 LLM 약 6만 토큰(실측 답변당 약 6,100토큰 × 10, 계산). 분당 한도에 걸리면 기다렸다 다시 부르므로 몇 분 걸린다.
-- 일부만: `scripts/run-eval.ts E01 E03`.
+- 일부만: `scripts/run-eval.ts --out <파일> E01 E03`.
 - 채점표는 실행 끝에 화면(stderr)에 나온다. 저장한 기록을 다시 채점: `node scripts/score-eval.ts ../experiments/eval/runs/<파일>.json`.
 - 실행 기록에는 가상 인물의 질문 번호와 공공 정책 이름·판정·토큰만 들어 있다. 키는 들어 있지 않다.
 
@@ -54,7 +57,13 @@ node --env-file=../.env scripts/run-eval.ts > ../experiments/eval/runs/2026-12-0
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | `LLM_MODEL` 필수. 이름이 `:free`로 끝나는 모델 |
 
 ```bash
-LLM_PROVIDER=nvidia node --env-file=../.env scripts/run-eval.ts > ../experiments/eval/runs/2026-12-03-nvidia.json
+LLM_PROVIDER=nvidia node --env-file=../.env scripts/run-eval.ts --out ../experiments/eval/runs/2026-12-03-nvidia.json
+```
+
+Windows PowerShell은 환경변수를 먼저 정한다(같은 창에서만 유지된다. 끝나면 `Remove-Item Env:LLM_PROVIDER`).
+
+```powershell
+$env:LLM_PROVIDER="nvidia"; node --env-file=../.env scripts/run-eval.ts --out ../experiments/eval/runs/2026-12-03-nvidia.json
 ```
 
 - Gemini는 시험 전에 무료 단계의 데이터 사용 약관을 확인한다(D23). 질문은 모두 가상 인물이다.

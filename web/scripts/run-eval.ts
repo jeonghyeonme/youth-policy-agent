@@ -1,9 +1,12 @@
 // 사람이 로컬에서 실제 키로 평가 세트를 돌리는 스크립트(AI 도구는 실행하지 않는다, AGENTS.md "API 키").
-//   cd web && node --env-file=../.env scripts/run-eval.ts > ../experiments/eval/runs/<날짜>-groq.json
-//   다른 업체(D23): LLM_PROVIDER=gemini LLM_MODEL=<모델> node --env-file=../.env scripts/run-eval.ts > ../experiments/eval/runs/<날짜>-gemini.json
-//   특정 질문만: ... scripts/run-eval.ts E01 E03
+//   cd web && node --env-file=../.env scripts/run-eval.ts --out ../experiments/eval/runs/<날짜>-groq.json
+//   다른 업체(D23): LLM_PROVIDER=gemini LLM_MODEL=<모델> 를 앞에 붙인다(PowerShell은 $env:LLM_PROVIDER="gemini" 먼저).
+//   특정 질문만: ... scripts/run-eval.ts --out <파일> E01 E03
+// --out은 폴더가 없으면 만들고 UTF-8로 쓴다(PowerShell의 > 는 UTF-16으로 저장해서 쓰지 않는다). --out이 없으면 기록을 stdout에 찍는다.
 // 질문 하나에 온통청년 최대 2회, LLM 2회. 10개면 LLM 약 6만 토큰이고, 분당 한도 때문에 몇 분 걸린다.
 // stdout에는 실행 기록(JSON)만, 진행 상황과 채점표는 stderr에 찍는다. 키는 찍지 않는다.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { answer } from "../lib/chat/answer.ts";
 import { CASES } from "../lib/eval/cases.ts";
 import { formatReport, scoreRun } from "../lib/eval/score.ts";
@@ -20,7 +23,14 @@ if (!youthKey || "error" in llm) {
   if ("error" in llm) console.error(llm.error);
   process.exit(1);
 }
-const only = process.argv.slice(2);
+const args = process.argv.slice(2);
+const outAt = args.indexOf("--out");
+const outPath = outAt >= 0 ? args[outAt + 1] : undefined;
+if (outAt >= 0 && !outPath) {
+  console.error("--out 뒤에 저장할 파일 경로를 적는다");
+  process.exit(1);
+}
+const only = args.filter((a, i) => a !== "--out" && i !== outAt + 1 && /^E\d+$/.test(a));
 const cases = only.length > 0 ? CASES.filter((c) => only.includes(c.id)) : CASES;
 
 const chat = retryOnRateLimit(chatJson(llm));
@@ -61,5 +71,12 @@ for (const c of cases) {
   }
 }
 
-console.log(JSON.stringify(run, null, 2));
+const json = JSON.stringify(run, null, 2) + "\n";
+if (outPath) {
+  mkdirSync(dirname(outPath), { recursive: true });
+  writeFileSync(outPath, json, "utf8");
+  console.error(`실행 기록을 저장했다: ${outPath}`);
+} else {
+  process.stdout.write(json);
+}
 console.error("\n" + formatReport(run, scoreRun(CASES, run)));

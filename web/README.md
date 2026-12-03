@@ -61,7 +61,7 @@ node --env-file=../.env scripts/try-question.ts A
 ## 평가 세트 돌리기 (사람이 로컬에서)
 
 ```bash
-node --env-file=../.env scripts/run-eval.ts > ../experiments/eval/runs/<날짜>-groq.json
+node --env-file=../.env scripts/run-eval.ts --out ../experiments/eval/runs/<날짜>-groq.json
 ```
 
 질문 10개를 실제 키로 돌리고 채점표를 찍는다. 저장한 기록 다시 채점은 `node scripts/score-eval.ts <파일>`. 절차와 라벨 붙이는 법: [experiments/eval/README.md](../experiments/eval/README.md).

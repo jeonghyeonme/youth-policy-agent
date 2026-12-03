@@ -10,5 +10,8 @@ if (!path) {
   console.error("사용법: node scripts/score-eval.ts <실행 기록 JSON>");
   process.exit(1);
 }
-const run = JSON.parse(readFileSync(path, "utf8")) as Run;
+// PowerShell의 > 로 저장한 파일은 UTF-16이라 그것도 읽는다
+const bytes = readFileSync(path);
+const text = bytes[0] === 0xff && bytes[1] === 0xfe ? bytes.subarray(2).toString("utf16le") : bytes.toString("utf8").replace(/^\uFEFF/, "");
+const run = JSON.parse(text) as Run;
 console.log(formatReport(run, scoreRun(CASES, run)));
