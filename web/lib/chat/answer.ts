@@ -14,6 +14,8 @@ export type Deps = {
   chat: ChatJson;
   fetchPolicies: (query: PolicyQuery) => Promise<PolicyPage>;
   today: Date;
+  /** 평가 스크립트용. 필터를 통과한 정책 전체와 판정에 넘긴 정책을 받는다. 응답 형식(D14)은 바꾸지 않는다. */
+  trace?: (t: { matched: Policy[]; picked: Policy[] }) => void;
 };
 
 /** 판정 프롬프트 입력 토큰 상한. 분당 8,000토큰 가정에서 출력·이해 단계 몫을 남긴다(D9, groq-models.md). */
@@ -47,6 +49,8 @@ export const answer = async (req: ChatRequest, deps: Deps): Promise<ChatResponse
   while (picked.length > 1 && estimateTokens(judgeMessages(req.profile, picked)) > JUDGE_INPUT_BUDGET) {
     picked = picked.slice(0, -1);
   }
+
+  deps.trace?.({ matched, picked });
 
   const judged = picked.length > 0 ? await judge(req.profile, picked, deps.chat) : new Map();
   const cards: Card[] = picked.map((p) => {

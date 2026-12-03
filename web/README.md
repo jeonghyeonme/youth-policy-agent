@@ -43,6 +43,8 @@ npm run lint && npm run typecheck && npm test && npm run build
 | `lib/chat/validate.ts` | 요청 본문 검증 | |
 | `lib/chat/answer.ts` | 질문 한 턴: 이해 → 온통청년 → 필터·순위 → 코드 판정 + 서술형 판정 → 카드 | D9, D10 |
 | `app/api/chat/route.ts` | `POST /api/chat`. 키는 여기서만 읽고, 요청 내용은 로그에 남기지 않는다 | D11 |
+| `lib/eval/cases.ts` | 평가 세트: 질문 10개와 단계별 정답 | D22, D23 |
+| `lib/eval/score.ts` | 실행 기록을 이해·찾기·판정 단계별로 채점 | D22, D23 |
 
 ## 실제 키로 한 번 돌려 보기 (사람이 로컬에서)
 
@@ -51,6 +53,14 @@ node --env-file=../.env scripts/try-question.ts A
 ```
 
 `A` 또는 `B`(대표 질문, D2). 질문 하나에 온통청년 최대 2회, Groq 2회를 부른다. AI 도구는 실행하지 않는다(AGENTS.md "API 키").
+
+## 평가 세트 돌리기 (사람이 로컬에서)
+
+```bash
+node --env-file=../.env scripts/run-eval.ts > ../experiments/eval/runs/<날짜>-groq.json
+```
+
+질문 10개를 실제 키로 돌리고 채점표를 찍는다. 저장한 기록 다시 채점은 `node scripts/score-eval.ts <파일>`. 절차와 라벨 붙이는 법: [experiments/eval/README.md](../experiments/eval/README.md).
 
 ## 환경변수
 
