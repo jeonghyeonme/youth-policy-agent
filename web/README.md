@@ -43,6 +43,10 @@ npm run lint && npm run typecheck && npm test && npm run build
 | `lib/chat/validate.ts` | 요청 본문 검증 | |
 | `lib/chat/answer.ts` | 질문 한 턴: 이해 → 온통청년 → 필터·순위 → 코드 판정 + 서술형 판정 → 카드 | D9, D10 |
 | `app/api/chat/route.ts` | `POST /api/chat`. 키는 여기서만 읽고, 요청 내용은 로그에 남기지 않는다 | D11 |
+| `app/page.tsx`, `components/Chat.tsx` | 채팅 화면: 조건 선택지, 질문, 판정 카드, "N건 더 있음". 대화는 sessionStorage에만 | T9, D10, D11, D21 |
+| `lib/ui/options.ts` | 화면 선택지. 지역은 지금 서울 25개 구만 | D10 |
+| `lib/ui/session.ts`, `lib/ui/send.ts` | 대화 저장(sessionStorage), `api/chat` 호출 결과를 화면 상태로 | D11 |
+| `lib/policy/codes.ts` | 코드정의서 이름표. 판정 이유와 화면 선택지가 함께 쓴다 | |
 | `lib/eval/cases.ts` | 평가 세트: 질문 10개와 단계별 정답 | D22, D23 |
 | `lib/eval/score.ts` | 실행 기록을 이해·찾기·판정 단계별로 채점 | D22, D23 |
 
