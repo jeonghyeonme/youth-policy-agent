@@ -1,6 +1,7 @@
 // 질문 한 턴: 이해(LLM) → 온통청년 호출 → 필터·순위(D9) → 코드 판정 + 서술형 판정(D10) → 카드.
 // 이어지는 대화(D21): 확인 질문에 답하면 그 정책만 다시 판정한다(reJudge). 이해 단계·새 검색 없이 앞 턴 요청을 다시 쓴다.
 // 외부 호출(온통청년, Groq)은 인자로 받는다. 테스트는 가짜를 넣는다.
+import { LlmError, RateLimitError } from "../llm/client.ts";
 import type { ChatJson } from "../llm/client.ts";
 import { estimateTokens, judge, judgeMessages } from "../llm/judge.ts";
 import type { Answered, Judgement } from "../llm/judge.ts";
@@ -34,6 +35,20 @@ const toProfile = (p: ChatRequest["profile"]): Profile => ({
 });
 
 const MISSING: Judgement = { verdict: "확인 필요", reason: "판정 결과를 받지 못했다", askUser: null };
+
+/**
+ * 판정 단계가 실패해도(한도·시간 초과·이상한 응답) 찾은 정책은 보여 준다(T10).
+ * 서버 코드 판정만 남기고 나머지는 "확인 필요"로 둔다. 잘못된 "가능"을 만들지 않는 쪽이다(D10).
+ */
+const judgeOrSkip = async (...args: Parameters<typeof judge>): Promise<Map<string, Judgement>> => {
+  try {
+    return await judge(...args);
+  } catch (e) {
+    if (!(e instanceof LlmError || e instanceof RateLimitError)) throw e;
+    const skipped: Judgement = { verdict: "확인 필요", reason: "지금은 자격 판정을 하지 못했어요. 원문 조건을 확인해 주세요", askUser: null };
+    return new Map(args[1].map((p) => [p.id, skipped]));
+  }
+};
 
 const toCard = (p: Policy, f: Finding): Card => ({
   id: p.id,
@@ -69,7 +84,7 @@ export const answer = async (req: ChatRequest, deps: Deps): Promise<ChatResponse
 
   deps.trace?.({ matched, picked });
 
-  const judged = picked.length > 0 ? await judge(req.profile, picked, deps.chat) : new Map();
+  const judged = picked.length > 0 ? await judgeOrSkip(req.profile, picked, deps.chat) : new Map<string, Judgement>();
   const cards = picked.map((p) => toCard(p, merge(codeCheck(p, profile), judged.get(p.id) ?? MISSING)));
 
   return {
@@ -112,7 +127,7 @@ export const reJudge = async (req: ChatRequest & { followUp: FollowUp }, deps: D
   const answered: Answered = new Map(toJudge.map((p) => [p.id, resolved.get(p.id)!.rest.map(({ question, answer }) => ({ question, answer }))]));
   deps.trace?.({ matched: policies, picked: toJudge });
 
-  const judged = toJudge.length > 0 ? await judge(req.profile, toJudge, deps.chat, answered) : new Map<string, Judgement>();
+  const judged = toJudge.length > 0 ? await judgeOrSkip(req.profile, toJudge, deps.chat, answered) : new Map<string, Judgement>();
   const cards = policies.map((p) => {
     const { code } = resolved.get(p.id)!;
     return toCard(p, code?.verdict === "불가" ? code : merge(code, judged.get(p.id) ?? MISSING));

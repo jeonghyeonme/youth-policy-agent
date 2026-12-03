@@ -6,7 +6,11 @@ import { createTtlCache } from "./cache.ts";
 
 const URL_BASE = "https://www.youthcenter.go.kr/go/ythip/getPlcy";
 const PAGE_SIZE = 100;
-const TIMEOUT_MS = 20_000;
+/** api/chat 한 번이 60초(maxDuration) 안에 끝나도록. 온통청년은 질문당 최대 2회 */
+const TIMEOUT_MS = 8_000;
+
+/** 온통청년 호출 실패(HTTP 오류, 시간 초과, 연결 실패, 형식 이상). 메시지에 요청 URL(키 포함)을 넣지 않는다 */
+export class PublicApiError extends Error {}
 
 /** API에 보내는 조건. 모두 공공 API 요청값이라 캐시 키로 써도 된다(D8). 사용자 문장은 넣지 않는다(AGENTS.md). */
 export type PolicyQuery = {
@@ -84,7 +88,7 @@ export type PolicyPage = { total: number; policies: Policy[] };
 export const parseResponse = (body: unknown): PolicyPage => {
   const result = (body as { result?: { pagging?: { totCount?: number }; youthPolicyList?: RawPolicy[] } })?.result;
   if (!result || !Array.isArray(result.youthPolicyList)) {
-    throw new Error("온통청년 응답 형식이 예상과 다르다(result.youthPolicyList 없음)");
+    throw new PublicApiError("온통청년 응답 형식이 예상과 다르다(result.youthPolicyList 없음)");
   }
   return { total: Number(result.pagging?.totCount ?? result.youthPolicyList.length), policies: result.youthPolicyList.map(parsePolicy) };
 };
@@ -111,9 +115,17 @@ export const fetchPolicies = async (
   const key = cacheKey(query);
   const hit = cache.get(key);
   if (hit) return hit;
-  const res = await fetchImpl(buildUrl(query, apiKey), { signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (!res.ok) throw new Error(`온통청년 API HTTP ${res.status}`);
-  const page = parseResponse(await res.json());
+  let res: Response;
+  try {
+    res = await fetchImpl(buildUrl(query, apiKey), { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch (e) {
+    throw new PublicApiError(e instanceof Error && e.name === "TimeoutError" ? "온통청년 API 시간 초과" : "온통청년 API 연결 실패");
+  }
+  if (!res.ok) throw new PublicApiError(`온통청년 API HTTP ${res.status}`);
+  const body: unknown = await res.json().catch(() => {
+    throw new PublicApiError("온통청년 응답이 JSON이 아니다");
+  });
+  const page = parseResponse(body);
   cache.set(key, page);
   return page;
 };

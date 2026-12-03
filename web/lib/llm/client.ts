@@ -15,6 +15,9 @@ export class RateLimitError extends Error {
   }
 }
 
+/** LLM 호출 실패(HTTP 오류, 시간 초과, 연결 실패, 내용 없음, JSON 아님). 메시지에 응답 내용을 넣지 않는다(사용자 질문이 되풀이될 수 있다) */
+export class LlmError extends Error {}
+
 /** 추론 강도. 추론 토큰도 분당 한도를 먹는 것으로 보인다(log/029). */
 export type ReasoningEffort = "low" | "medium" | "high";
 
@@ -60,32 +63,45 @@ export const parseJsonContent = (content: string): unknown => {
   return JSON.parse(trimmed);
 };
 
-const TIMEOUT_MS = 60_000;
+/** api/chat 한 번이 60초(maxDuration) 안에 끝나도록. LLM은 질문당 2회 */
+const TIMEOUT_MS = 25_000;
 
 /** JSON 하나를 돌려받는 호출. 실험(judge_experiment.py)과 같은 설정이다. */
 export const chatJson =
   ({ provider, model, apiKey }: LlmConfig, fetchImpl: typeof fetch = fetch): ChatJson =>
   async (messages, options = {}) => {
     const effort = options.reasoningEffort;
-    const res = await fetchImpl(provider.url, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature: 0,
-        response_format: { type: "json_object" },
-        ...(effort && (provider.reasoning === "reasoning_object" ? { reasoning: { effort } } : { reasoning_effort: effort })),
-      }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    let res: Response;
+    try {
+      res = await fetchImpl(provider.url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature: 0,
+          response_format: { type: "json_object" },
+          ...(effort && (provider.reasoning === "reasoning_object" ? { reasoning: { effort } } : { reasoning_effort: effort })),
+        }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (e) {
+      throw new LlmError(`${provider.id} ${e instanceof Error && e.name === "TimeoutError" ? "시간 초과" : "연결 실패"}`);
+    }
     if (res.status === 429) {
       const retry = Number(res.headers.get("retry-after"));
       throw new RateLimitError(Number.isFinite(retry) && retry > 0 ? retry : null);
     }
-    if (!res.ok) throw new Error(`${provider.id} HTTP ${res.status}`);
-    const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: Usage };
-    const content = data.choices?.[0]?.message?.content;
-    if (typeof content !== "string") throw new Error(`${provider.id} 응답에 내용이 없다`);
-    return { json: parseJsonContent(content), usage: data.usage ?? null };
+    if (!res.ok) throw new LlmError(`${provider.id} HTTP ${res.status}`);
+    const data = (await res.json().catch(() => null)) as { choices?: { message?: { content?: string } }[]; usage?: Usage } | null;
+    const content = data?.choices?.[0]?.message?.content;
+    if (typeof content !== "string") throw new LlmError(`${provider.id} 응답에 내용이 없다`);
+    let json: unknown;
+    try {
+      json = parseJsonContent(content);
+    } catch {
+      // JSON.parse 오류 메시지는 입력 일부를 담는다. 응답 내용을 버리고 종류만 남긴다
+      throw new LlmError(`${provider.id} 응답이 JSON이 아니다`);
+    }
+    return { json, usage: data?.usage ?? null };
   };

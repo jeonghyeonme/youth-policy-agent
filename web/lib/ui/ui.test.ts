@@ -78,3 +78,17 @@ test("api/chat 성공 응답은 결과로, 서버 오류는 서버가 정한 문
   const html: typeof fetch = async () => new Response("<html>", { status: 502 });
   assert.equal((await sendChat(REQ, html)).ok, false);
 });
+
+test("답이 너무 늦으면 기다리지 않고 시간 초과 안내를 보여 준다", async () => {
+  // AbortSignal.timeout의 타이머는 프로세스를 붙잡지 않아서, 느린 서버 흉내가 타이머 하나를 쥐고 있는다
+  const slow: typeof fetch = (_url, init) =>
+    new Promise((_, reject) => {
+      const hold = setTimeout(() => {}, 5_000);
+      init?.signal?.addEventListener("abort", () => {
+        clearTimeout(hold);
+        reject(init.signal!.reason);
+      });
+    });
+  const r = await sendChat(REQ, slow, 20);
+  assert.ok(!r.ok && /오래 걸려/.test(r.message));
+});

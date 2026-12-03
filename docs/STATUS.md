@@ -2,7 +2,7 @@
 
 > **작업 시작점.** 이 파일은 "지금"만 담고 **덮어쓴다**(80줄 상한). 끝난 일은 지우고 경위는 [log/](log/README.md)로 보낸다.
 > PM이 관리한다. 작업자는 자기 담당 줄의 "상태"만 고치고, 새 일·우선순위 변경은 PM에게 말한다.
-> 마지막 갱신: 2026-12-03 · [log/042](log/042.md)
+> 마지막 갱신: 2026-12-03 · [log/043](log/043.md)
 
 ## 현재 단계
 
@@ -16,7 +16,7 @@
 | T4 | API별 컨텍스트 소모량 측정 — [결과](../experiments/context-measurement/results.md). 남은 것: Groq 무료 한도 확인(콘솔 Settings → Limits, 사람) | PM | 진행 중 | - | [측정 계획](../experiments/context-measurement/README.md) |
 | T6 | 공공데이터포털 운영계정 신청(시연 전, 활용 사례 등록) | PM | 대기 (서비스가 동작한 뒤) | 시연 전 | [D8](decisions/D8.md) |
 | T9 | 3주: 채팅 화면(완료, log/039), Vercel 첫 배포 (M2). 남은 것: Vercel 프로젝트·환경변수(PM 계정), 서울 밖 지역 코드표(공식 법정동코드 파일), 실제 키로 화면에서 한 번 확인 | PM(배포) · AI(코드) | 진행 중 | 12/6 | [계획](plan.md), [D14](decisions/D14.md) |
-| T10 | 4주: 오류 처리, 개인정보 점검, 품질 점검 (M3). LH 연결은 보류([D20](decisions/D20.md)). 개선 후보: [다른 브랜치 실측](reference/prior-work/youth-experiments.md#지금-구현에-가져다-쓸-후보-t10-품질-점검-때-시험) | 미정 | 대기 (T9 후) | 12/13 | [계획](plan.md) |
+| T10 | 4주: 오류 처리·개인정보 점검 완료(log/043, [점검표](reference/privacy-check.md)). 남은 것: 품질 점검(T11 평가 세트로), 배포 후 로그 확인. LH 연결은 보류([D20](decisions/D20.md)) | AI(Claude Code) | 진행 중 | 12/13 | [계획](plan.md) |
 | T11 | 평가 세트: 첫 실행 완료(log/041, 이해 10/10, 찾기 3/7 실패, 잘못된 "가능" 0). 남은 것: `web/scripts/probe-categories.ts` 실행(사람, 온통청년 6회) → 복지문화·참여권리 0건 원인 확인 → 요청 넓히기 규칙 → 다시 실행. E03~E10 판정 정답 | 사람(실행) · AI(분석·수정) | 진행 중 | - | [평가 세트](../experiments/eval/README.md) |
 | T12 | LLM 후보 비교(D23): 업체 키 발급 → 평가 세트를 `LLM_PROVIDER=nvidia·gemini·openrouter`로 실행 → Groq 기준과 채점표 비교 → 교체·추가를 새 Q로. 코드 준비는 끝(log/040) | 사람(키·실행) · AI(비교 정리) | 대기 (T11 기준 실행 후) | - | [D23](decisions/D23.md), [평가 세트](../experiments/eval/README.md#다른-llm-업체로-돌리기-d23) |
 

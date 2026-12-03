@@ -4,6 +4,9 @@ import type { ChatJson, Message } from "./client.ts";
 import { KEYWORD, MAJOR, MINOR, pick } from "./vocab.ts";
 import type { Keyword, Major, Minor } from "./vocab.ts";
 
+/** 질문에서 정책 분야를 고르지 못했다. 사용자에게 다시 물어 달라고 한다 */
+export class UnderstandError extends Error {}
+
 export type Understanding = { major: Major; minor: Minor | null; keyword: Keyword | null; terms: string[] };
 
 const SYSTEM = `너는 청년 정책 검색 도우미다. 사용자의 질문을 읽고 온통청년 정책 분류를 고른다.
@@ -22,7 +25,7 @@ export const understandMessages = (question: string): Message[] => [
 export const parseUnderstanding = (json: unknown): Understanding => {
   const o = (json ?? {}) as Record<string, unknown>;
   const major = pick(MAJOR, o.major);
-  if (!major) throw new Error("질문에서 정책 분류를 고르지 못했다");
+  if (!major) throw new UnderstandError("질문에서 정책 분류를 고르지 못했다");
   const terms = Array.isArray(o.terms)
     ? o.terms.filter((t): t is string => typeof t === "string" && t.length > 0 && t.length <= 20).slice(0, 5)
     : [];
