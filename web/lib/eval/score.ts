@@ -1,0 +1,140 @@
+// 평가 실행 결과(CaseRun)를 정답(EvalCase)과 비교해 단계별로 채점한다. API를 부르지 않는다.
+import type { Verdict } from "../policy/types.ts";
+import type { EvalCase } from "./cases.ts";
+
+export type Tokens = { prompt: number; completion: number };
+
+/** run-eval이 질문마다 남기는 기록. 가상 인물의 질문과 공공 정책 이름만 담는다. */
+export type CaseRun = {
+  id: string;
+  seconds: number;
+  /** LLM 호출 순서대로(이해, 판정) */
+  tokens: Tokens[];
+  understanding: { major: string; minor: string | null; keyword: string | null; terms: string[] } | null;
+  /** 필터를 통과한 정책 전체(순위 전) */
+  candidates: { id: string; name: string }[];
+  /** 판정까지 간 상위 카드 */
+  cards: { id: string; name: string; verdict: Verdict }[];
+  error: string | null;
+};
+
+export type Run = { provider: string; model: string; startedAt: string; cases: CaseRun[] };
+
+export type CaseScore = {
+  id: string;
+  error: string | null;
+  majorOk: boolean | null;
+  minorOk: boolean | null;
+  /** 찾기: relevant가 비면 null(라벨 전) */
+  find: { inTop: string[]; belowTop: string[]; notFound: string[] } | null;
+  judge: { compared: number; agree: number; falsePossible: string[] };
+  tokens: number;
+  seconds: number;
+};
+
+const norm = (s: string): string => s.replace(/\s+/g, "");
+const matches = (name: string, label: string): boolean => norm(name).includes(norm(label));
+
+export const scoreCase = (c: EvalCase, r: CaseRun): CaseScore => {
+  const u = r.understanding;
+  const majorOk = u ? (c.expect.major as readonly string[]).includes(u.major) : null;
+  const minorOk = u && c.expect.minor ? (c.expect.minor as readonly (string | null)[]).includes(u.minor) : null;
+
+  const find =
+    c.expect.relevant.length === 0
+      ? null
+      : {
+          inTop: c.expect.relevant.filter((l) => r.cards.some((x) => matches(x.name, l))),
+          belowTop: c.expect.relevant.filter((l) => !r.cards.some((x) => matches(x.name, l)) && r.candidates.some((x) => matches(x.name, l))),
+          notFound: c.expect.relevant.filter((l) => !r.candidates.some((x) => matches(x.name, l))),
+        };
+
+  let compared = 0;
+  let agree = 0;
+  const falsePossible: string[] = [];
+  for (const card of r.cards) {
+    const label = Object.keys(c.expect.verdicts).find((l) => matches(card.name, l));
+    if (label === undefined) continue;
+    const gold = c.expect.verdicts[label];
+    compared += 1;
+    if (card.verdict === gold) agree += 1;
+    else if (card.verdict === "가능") falsePossible.push(card.name);
+  }
+
+  return {
+    id: c.id,
+    error: r.error,
+    majorOk,
+    minorOk,
+    find,
+    judge: { compared, agree, falsePossible },
+    tokens: r.tokens.reduce((n, t) => n + t.prompt + t.completion, 0),
+    seconds: r.seconds,
+  };
+};
+
+export type Summary = {
+  ran: number;
+  errors: number;
+  majorOk: number;
+  minorScored: number;
+  minorOk: number;
+  /** 찾기를 라벨한 질문 수와 그중 relevant가 상위 카드에 다 나오지 않은 질문 수(D22 도입 조건) */
+  findLabeled: number;
+  findFailed: number;
+  judgeCompared: number;
+  judgeAgree: number;
+  falsePossible: number;
+  avgTokens: number;
+  avgSeconds: number;
+};
+
+export const summarize = (scores: readonly CaseScore[]): Summary => {
+  const ok = scores.filter((s) => s.error === null);
+  const avg = (xs: number[]) => (xs.length === 0 ? 0 : Math.round(xs.reduce((a, b) => a + b, 0) / xs.length));
+  const labeled = scores.filter((s) => s.find !== null);
+  return {
+    ran: scores.length,
+    errors: scores.length - ok.length,
+    majorOk: scores.filter((s) => s.majorOk === true).length,
+    minorScored: scores.filter((s) => s.minorOk !== null).length,
+    minorOk: scores.filter((s) => s.minorOk === true).length,
+    findLabeled: labeled.length,
+    findFailed: labeled.filter((s) => s.find !== null && s.find.belowTop.length + s.find.notFound.length > 0).length,
+    judgeCompared: scores.reduce((n, s) => n + s.judge.compared, 0),
+    judgeAgree: scores.reduce((n, s) => n + s.judge.agree, 0),
+    falsePossible: scores.reduce((n, s) => n + s.judge.falsePossible.length, 0),
+    avgTokens: avg(ok.map((s) => s.tokens)),
+    avgSeconds: avg(ok.map((s) => s.seconds)),
+  };
+};
+
+export const scoreRun = (cases: readonly EvalCase[], run: Run): { scores: CaseScore[]; summary: Summary } => {
+  const byId = new Map(cases.map((c) => [c.id, c]));
+  const scores = run.cases.flatMap((r) => {
+    const c = byId.get(r.id);
+    return c ? [scoreCase(c, r)] : [];
+  });
+  return { scores, summary: summarize(scores) };
+};
+
+/** 사람이 읽는 표. 키·사용자 정보는 들어 있지 않다(가상 인물의 질문 번호와 정책 이름뿐). */
+export const formatReport = (run: Run, result: { scores: CaseScore[]; summary: Summary }): string => {
+  const s = result.summary;
+  const yn = (b: boolean | null) => (b === null ? "-" : b ? "O" : "X");
+  const lines = [
+    `평가: ${run.provider} ${run.model} (${run.startedAt})`,
+    `이해 대분류 ${s.majorOk}/${s.ran} · 중분류 ${s.minorOk}/${s.minorScored}`,
+    `찾기 실패 ${s.findFailed}/${s.findLabeled} (라벨된 질문 중 relevant가 상위 카드에 다 나오지 않음, D22 도입 조건은 3 이상)`,
+    `판정 일치 ${s.judgeAgree}/${s.judgeCompared} · 잘못된 "가능" ${s.falsePossible}건`,
+    `평균 토큰 ${s.avgTokens} · 평균 ${s.avgSeconds}초 · 오류 ${s.errors}건`,
+    "",
+    "| 질문 | 대분류 | 중분류 | 찾기(상위/아래/없음) | 판정 일치 | 잘못된 가능 | 토큰 | 오류 |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ...result.scores.map((c) => {
+      const f = c.find ? `${c.find.inTop.length}/${c.find.belowTop.length}/${c.find.notFound.length}` : "라벨 전";
+      return `| ${c.id} | ${yn(c.majorOk)} | ${yn(c.minorOk)} | ${f} | ${c.judge.agree}/${c.judge.compared} | ${c.judge.falsePossible.join(", ") || "-"} | ${c.tokens} | ${c.error ?? "-"} |`;
+    }),
+  ];
+  return lines.join("\n");
+};

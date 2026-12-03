@@ -156,3 +156,14 @@ test("요청 검증: 형식이 틀리면 400으로 돌려보낼 오류를 낸다
     assert.throws(() => parseChatRequest(bad), BadRequest);
   }
 });
+
+test("trace는 필터 통과 정책 전체와 판정에 넘긴 정책을 알려 주고, 응답 형식은 그대로다 (평가 세트용)", async () => {
+  const { chat } = fakeChat({ major: "일자리", minor: null, keyword: "보조금", terms: ["지원금"] });
+  let seen: { matched: { id: string }[]; picked: { id: string }[] } | null = null;
+  const res = await answer(REQ_A, { ...deps(chat, () => subsidyPage), trace: (t) => (seen = t) });
+  assert.ok(seen);
+  const t = seen as { matched: { id: string }[]; picked: { id: string }[] };
+  assert.equal(t.matched.length, res.matched);
+  assert.deepEqual(t.picked.map((p) => p.id), res.cards.map((c) => c.id));
+  assert.deepEqual(Object.keys(res).sort(), ["cards", "matched", "more", "query"]);
+});
