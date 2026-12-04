@@ -2,11 +2,11 @@
 
 > **작업 시작점.** 이 파일은 "지금"만 담고 **덮어쓴다**(80줄 상한). 끝난 일은 지우고 경위는 [log/](log/README.md)로 보낸다.
 > PM이 관리한다. 작업자는 자기 담당 줄의 "상태"만 고치고, 새 일·우선순위 변경은 PM에게 말한다.
-> 마지막 갱신: 2026-12-04 · [log/052](log/052.md)
+> 마지막 갱신: 2026-12-04 · [log/053](log/053.md)
 
 ## 현재 단계
 
-**기획 끝 → 구현 준비.** [5주 구현 계획](plan.md)(시작 가정 11/16, 할 일 T7~T10). `web/`에 정책 로직(T7), `POST /api/chat`(T8), 채팅 화면(T9)이 있다. 배포는 아직이다. 스택은 Next.js + Vercel([D11](decisions/D11.md)), 코드는 `web/`([D12](decisions/D12.md)). 기준 브랜치는 `main`([D16](decisions/D16.md)), PR마다 CI가 돈다([D17](decisions/D17.md)). 제안서: [reference/proposal.md](reference/proposal.md)
+**기획 끝 → 구현 준비.** [5주 구현 계획](plan.md)(시작 가정 11/16, 할 일 T7~T10). `web/`에 정책 로직(T7), `POST /api/chat`(T8), 채팅 화면(T9)이 있다. https://youth-policy-agent.vercel.app 에 배포했다(`main` 병합마다 자동 배포, log/053). 스택은 Next.js + Vercel([D11](decisions/D11.md)), 코드는 `web/`([D12](decisions/D12.md)). 기준 브랜치는 `main`([D16](decisions/D16.md)), PR마다 CI가 돈다([D17](decisions/D17.md)). 제안서: [reference/proposal.md](reference/proposal.md)
 
 ## 할 일
 
@@ -15,11 +15,11 @@
 | T1 | 팀 인원·역할 확정 | PM | 대기 | - | Q5 |
 | T4 | API별 컨텍스트 소모량 측정 — [결과](../experiments/context-measurement/results.md). 남은 것: Groq 무료 한도 확인(콘솔 Settings → Limits, 사람) | PM | 진행 중 | - | [측정 계획](../experiments/context-measurement/README.md) |
 | T6 | 공공데이터포털 운영계정 신청(시연 전, 활용 사례 등록) | PM | 대기 (서비스가 동작한 뒤) | 시연 전 | [D8](decisions/D8.md) |
-| T9 | 3주: 채팅 화면(완료, log/039), Vercel 첫 배포 (M2). 남은 것: Vercel 프로젝트·환경변수(PM 계정), 서울 밖 지역 코드표(공식 법정동코드 파일), 실제 키로 화면에서 한 번 확인 | PM(배포) · AI(코드) | 진행 중 | 12/6 | [계획](plan.md), [D14](decisions/D14.md) |
-| T10 | 4주: 오류 처리·개인정보 점검 완료(log/043, [점검표](reference/privacy-check.md)). 남은 것: 품질 점검(T11 평가 세트로), 배포 후 로그 확인. LH 연결은 보류([D20](decisions/D20.md)) | AI(Claude Code) | 진행 중 | 12/13 | [계획](plan.md) |
+| T9 | 3주: 채팅 화면(완료, log/039), Vercel 첫 배포(완료, 배포 주소에서 질문 A 1회 확인, log/053). 남은 것: 서울 밖 지역 코드표(공식 법정동코드 파일), Vercel에서 서버가 쓰지 않는 `SUPABASE_SECRET_KEY`(쓰기 권한) 빼기(PM) | PM(설정) · AI(코드) | 진행 중 | 12/6 | [계획](plan.md), [D14](decisions/D14.md) |
+| T10 | 4주: 오류 처리·개인정보 점검 완료(log/043, [점검표](reference/privacy-check.md)). 남은 것: 품질 점검(T11 평가 세트로), 배포 후 로그 확인(질문 직후 런타임 로그 0건, 요청 본문 여부는 대시보드 Logs에서 볼 것, log/053). LH 연결은 보류([D20](decisions/D20.md)) | AI(Claude Code) | 진행 중 | 12/13 | [계획](plan.md) |
 | T11 | 평가 세트: 판정 프롬프트 수정 후 잘못된 "가능" 8 → 3, 일치 29/44(log/052). 남은 것: 정답 초안 PM 검토, 남은 잘못된 "가능" 3건(귀농 의향·대학 소속·본문 날짜), E02·E06 분류 한계 | PM(검토) · AI | 진행 중 | - | [평가 세트](../experiments/eval/README.md) |
 | T12 | LLM 후보 비교(D23): 업체 키 발급 → 평가 세트를 `LLM_PROVIDER=nvidia·gemini·openrouter`로 실행 → Groq 기준과 채점표 비교 → 교체·추가를 새 Q로. 코드 준비는 끝(log/040) | 사람(키·실행) · AI(비교 정리) | 대기 (T11 기준 실행 후) | - | [D23](decisions/D23.md), [평가 세트](../experiments/eval/README.md#다른-llm-업체로-돌리기-d23) |
-| T13 | 정책 DB(D18): 적재 3,999건, 서버가 DB를 읽음(log/047, `SUPABASE_URL`·`SUPABASE_PUBLISHABLE_KEY`가 있을 때). 남은 것: GitHub Secrets·`SYNC_POLICIES_ENABLED`로 매일 갱신 켜기(PM), Vercel 환경변수에 두 값 넣기(배포 때), 온통청년 이용약관 저장 허용 확인(PM) | PM | 진행 중 | - | [D18](decisions/D18.md) |
+| T13 | 정책 DB(D18): 적재 3,999건, 서버가 DB를 읽음(log/047, `SUPABASE_URL`·`SUPABASE_PUBLISHABLE_KEY`가 있을 때). 남은 것: GitHub Secrets·`SYNC_POLICIES_ENABLED`로 매일 갱신 켜기(PM), 온통청년 이용약관 저장 허용 확인(PM) | PM | 진행 중 | - | [D18](decisions/D18.md) |
 
 상태 값: `대기` · `진행 중` · `막힘(이유)` · `검토 중` — 끝나면 줄을 지우고 `log/`에 남긴다.
 
