@@ -255,3 +255,11 @@ test("좁힌 요청이 5건보다 적으면 대분류로 넓혀 합치고, 좁�
   for (const p of few.policies) assert.ok(res.cards.some((c) => c.id === p.id) || res.more > 0, p.name);
   assert.equal(new Set(res.cards.map((c) => c.id)).size, res.cards.length);
 });
+
+test("대분류와 중분류가 맞지 않으면 중분류 쪽 대분류를 쓴다(평가 E01: 복지문화 + 취업 → 일자리)", () => {
+  assert.equal(parseUnderstanding({ major: "복지문화", minor: "취업", terms: [] }).major, "일자리");
+  assert.equal(parseUnderstanding({ major: "참여권리", minor: "권익보호", terms: [] }).major, "참여권리");
+  assert.equal(parseUnderstanding({ major: "일자리", minor: "권익보호", terms: [] }).major, "일자리");
+  assert.equal(parseUnderstanding({ major: "엉뚱함", minor: "기숙사", terms: [] }).major, "주거");
+  assert.equal(parseUnderstanding({ major: "주거", minor: null, terms: [] }).major, "주거");
+});

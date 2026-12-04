@@ -1,6 +1,8 @@
 // 서버가 정책 DB(D18)에서 정책을 읽는다. 공개 읽기 전용 키(publishable)를 쓴다. 쓰기 권한이 없다(log/045).
 // 온통청년 API와 같은 PolicyQuery를 받아 같은 PolicyPage를 돌려준다. 그래서 질문 처리(answer·reJudge)는 그대로다.
 // 보내는 값은 시군구 코드와 코드정의서 분류 값뿐이다(AGENTS.md "개인정보").
+// 정책 키워드로는 거르지 않는다. 같은 종류 정책에도 키워드가 들쭉날쭉 붙어 있어(청년 월세 지원: 보조금·주거지원) 거르면 맞는 정책이 빠진다(log/048).
+// 키워드는 순위에서만 쓴다(rank.ts: 키워드 일치가 먼저).
 import { MAJOR_NAMES, MINOR_NAMES } from "../llm/vocab.ts";
 import type { Major, Minor } from "../llm/vocab.ts";
 import { createTtlCache } from "../sources/cache.ts";
@@ -31,7 +33,6 @@ export const buildQueryUrl = (db: Pick<Db, "url">, q: PolicyQuery): string => {
   if (majors) params.set("majors", `ov.${arrayLiteral(majors)}`);
   const minors = namesOf<Minor>(MINOR_NAMES, q.mclsfNm);
   if (minors) params.set("minors", `ov.${arrayLiteral(minors)}`);
-  if (q.plcyKywdNm) params.set("keywords", `cs.${arrayLiteral([q.plcyKywdNm])}`);
   return `${db.url.replace(/\/$/, "")}/rest/v1/policies?${params}`;
 };
 

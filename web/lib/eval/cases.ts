@@ -83,8 +83,8 @@ export const CASES: readonly EvalCase[] = [
     id: "E04",
     question: "중소기업 다닌 지 1년 됐어요. 목돈 모으는 데 도움 되는 청년 정책 있나요?",
     profile: { age: 28, sggCode: SEOUL_GANGNAM, job: EMPLOYED, school: COLLEGE_GRAD, marital: SINGLE, householdSize: 1, incomeBand: "2천~3천만 원", housing: "무주택" },
-    // 라벨 초안(log/041): 청년 자산형성 정책. 첫 실행 후보(일자리·재직자)에는 없었다. 온통청년에 이 이름으로 있는지는 확인 전
-    expect: { major: ["복지문화", "일자리"], minor: ["취약계층 및 금융지원", "재직자", null], relevant: ["청년도약계좌"], verdicts: {} },
+    // 청년도약계좌는 DB에 있지만 신청이 2025-12-05에 끝나 후보에서 빠지는 게 맞다(log/048). 찾기 정답은 라벨 전으로 되돌렸다
+    expect: { major: ["복지문화", "일자리"], minor: ["취약계층 및 금융지원", "재직자", null], relevant: [], verdicts: {} },
   },
   {
     id: "E05",

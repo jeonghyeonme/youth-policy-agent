@@ -76,7 +76,7 @@ test("예전 JWT 키는 Authorization에도 넣고, 실패하면 응답 본문 �
 
 // 서버가 정책 DB를 읽는 쪽(log/047)
 import { buildQueryUrl, dbPolicies, DbError } from "./read.ts";
-import { MAJOR, MAJOR_NAMES, MINOR, MINOR_NAMES } from "../llm/vocab.ts";
+import { MAJOR, MAJOR_NAMES, MINOR, MINOR_MAJOR, MINOR_NAMES } from "../llm/vocab.ts";
 import { policySourceFromEnv } from "../sources/policies.ts";
 
 test("분류 이름 표: LLM이 고르는 값마다 예전 이름을 포함하고, 바뀐 이름은 DB에서 확인한 글자 그대로다(log/046)", () => {
@@ -90,7 +90,7 @@ test("분류 이름 표: LLM이 고르는 값마다 예전 이름을 포함하�
   assert.deepEqual(MINOR_NAMES.문화활동, ["문화활동", "문화활동 및 생활지원"]);
 });
 
-test("DB 요청: 지역은 포함, 분류는 예전·지금 이름 중 하나, 키워드는 포함, 마감 구분 제외. 그 밖의 값은 보내지 않는다", () => {
+test("DB 요청: 지역은 포함, 분류는 예전·지금 이름 중 하나, 마감 구분 제외. 키워드로는 거르지 않는다(log/048)", () => {
   const url = new URL(buildQueryUrl({ url: "https://ref.supabase.co/" }, { zipCd: "11110", lclsfNm: "복지문화", mclsfNm: "문화활동", plcyKywdNm: "바우처" }));
   assert.equal(url.pathname, "/rest/v1/policies");
   const p = Object.fromEntries(url.searchParams);
@@ -101,7 +101,6 @@ test("DB 요청: 지역은 포함, 분류는 예전·지금 이름 중 하나, �
     region_codes: 'cs.{"11110"}',
     majors: `ov.{"복지문화","금융･복지･문화"}`,
     minors: 'ov.{"문화활동","문화활동 및 생활지원"}',
-    keywords: 'cs.{"바우처"}',
   });
   const bare = Object.fromEntries(new URL(buildQueryUrl({ url: "https://ref.supabase.co" }, { zipCd: "11110", lclsfNm: "일자리" })).searchParams);
   assert.deepEqual(Object.keys(bare).sort(), ["closed", "limit", "majors", "region_codes", "select"]);
@@ -134,4 +133,8 @@ test("정책 출처: DB 설정이 있으면 DB, 없으면 온통청년 API, 둘 
   const api = policySourceFromEnv({ SUPABASE_URL: "https://ref.supabase.co", YOUTHCENTER_API_KEY: "y" });
   assert.ok(!("error" in api) && api.kind === "api");
   assert.ok("error" in policySourceFromEnv({}));
+});
+
+test("중분류마다 속한 대분류가 있고, 그 대분류 목록에 든 값이다", () => {
+  for (const m of MINOR) assert.ok(MINOR_MAJOR[m].length > 0 && MINOR_MAJOR[m].every((x) => (MAJOR as readonly string[]).includes(x)), m);
 });
