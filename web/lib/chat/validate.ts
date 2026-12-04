@@ -1,6 +1,7 @@
 // api/chat 요청 본문 검증(경계). 통과하면 안쪽 코드는 형식을 믿는다.
-import { HOUSING, INCOME_BANDS } from "./types.ts";
-import type { ChatRequest } from "./types.ts";
+import { KEYWORD, MAJOR, MINOR } from "../llm/vocab.ts";
+import { ANSWERS, HOUSING, INCOME_BANDS } from "./types.ts";
+import type { ChatRequest, FollowUp } from "./types.ts";
 
 export class BadRequest extends Error {}
 
@@ -14,6 +15,25 @@ const optional = <T>(value: unknown, parse: (v: unknown) => T): T | undefined =>
 const oneOf = <T extends string>(allowed: readonly T[], name: string) => (value: unknown): T => {
   if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) throw new BadRequest(`${name} 값이 올바르지 않다`);
   return value as T;
+};
+
+const nullableOneOf = <T extends string>(allowed: readonly T[], name: string) => (value: unknown): T | null =>
+  value === null || value === undefined ? null : oneOf(allowed, name)(value);
+
+/** 검색 요청값은 코드정의서 목록 안에서만, 답은 선택지로만 받는다(AGENTS.md "개인정보", D21) */
+const parseFollowUp = (value: unknown): FollowUp => {
+  const o = (value ?? {}) as Record<string, unknown>;
+  const q = (o.query ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(o.answers) || o.answers.length === 0 || o.answers.length > 8) throw new BadRequest("확인 질문 답은 1~8개다");
+  return {
+    query: { major: oneOf(MAJOR, "대분류")(q.major), minor: nullableOneOf(MINOR, "중분류")(q.minor), keyword: nullableOneOf(KEYWORD, "정책 키워드")(q.keyword) },
+    answers: o.answers.map((a) => {
+      const x = (a ?? {}) as Record<string, unknown>;
+      if (typeof x.policyId !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(x.policyId)) throw new BadRequest("정책 번호가 올바르지 않다");
+      if (typeof x.question !== "string" || x.question.length === 0 || x.question.length > 200) throw new BadRequest("확인 질문은 1~200자다");
+      return { policyId: x.policyId, question: x.question, answer: oneOf(ANSWERS, "답")(x.answer) };
+    }),
+  };
 };
 
 export const parseChatRequest = (body: unknown): ChatRequest => {
@@ -43,5 +63,6 @@ export const parseChatRequest = (body: unknown): ChatRequest => {
       housing: optional(p.housing, oneOf(HOUSING, "주택 여부")),
       householdSize,
     },
+    ...(o.followUp !== undefined && { followUp: parseFollowUp(o.followUp) }),
   };
 };

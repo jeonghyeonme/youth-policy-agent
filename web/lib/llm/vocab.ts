@@ -49,3 +49,45 @@ export type Keyword = (typeof KEYWORD)[number];
 
 export const pick = <T extends string>(allowed: readonly T[], value: unknown): T | null =>
   typeof value === "string" && (allowed as readonly string[]).includes(value) ? (value as T) : null;
+
+/**
+ * 온통청년이 2026년 하반기에 분류 이름을 바꿨다(log/046). 예전·지금 이름이 섞여 있어 둘 다로 찾는다.
+ * LLM은 위 목록(예전 이름)에서 고르고, 검색할 때 이 표로 넓힌다. 가운뎃점은 대분류가 U+FF65, 중분류가 U+00B7이다(DB에서 확인).
+ */
+export const MAJOR_NAMES: Readonly<Record<Major, readonly string[]>> = {
+  일자리: ["일자리"],
+  주거: ["주거"],
+  교육: ["교육", "교육\uFF65직업훈련"],
+  복지문화: ["복지문화", "금융\uFF65복지\uFF65문화"],
+  참여권리: ["참여권리", "참여\uFF65기반"],
+};
+
+export const MINOR_NAMES: Readonly<Record<Minor, readonly string[]>> = {
+  ...(Object.fromEntries(MINOR.map((m) => [m, [m]])) as unknown as Record<Minor, readonly string[]>),
+  문화활동: ["문화활동", "문화활동 및 생활지원"],
+  온라인교육: ["온라인교육", "온\u00B7오프라인교육"],
+};
+
+/**
+ * 중분류가 속한 대분류(정책 DB에서 확인, log/048). "권익보호"는 두 곳에 있다.
+ * LLM이 서로 맞지 않는 대분류·중분류를 고르면 더 구체적인 중분류를 믿는다(평가 E01: 복지문화 + 취업).
+ */
+export const MINOR_MAJOR: Readonly<Record<Minor, readonly Major[]>> = {
+  취업: ["일자리"],
+  재직자: ["일자리"],
+  창업: ["일자리"],
+  권익보호: ["일자리", "참여권리"],
+  "주택 및 거주지": ["주거"],
+  기숙사: ["주거"],
+  "전월세 및 주거급여 지원": ["주거"],
+  미래역량강화: ["교육"],
+  교육비지원: ["교육"],
+  온라인교육: ["교육"],
+  "취약계층 및 금융지원": ["복지문화"],
+  건강: ["복지문화"],
+  예술인지원: ["복지문화"],
+  문화활동: ["복지문화"],
+  청년참여: ["참여권리"],
+  정책인프라구축: ["참여권리"],
+  청년국제교류: ["참여권리"],
+};

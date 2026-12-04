@@ -18,7 +18,8 @@ export type CaseRun = {
   error: string | null;
 };
 
-export type Run = { provider: string; model: string; startedAt: string; cases: CaseRun[] };
+/** source: 정책을 어디서 읽었나(DB·API). 예전 기록에는 없다 */
+export type Run = { provider: string; model: string; source?: "db" | "api"; startedAt: string; cases: CaseRun[] };
 
 export type CaseScore = {
   id: string;
@@ -123,7 +124,7 @@ export const formatReport = (run: Run, result: { scores: CaseScore[]; summary: S
   const s = result.summary;
   const yn = (b: boolean | null) => (b === null ? "-" : b ? "O" : "X");
   const lines = [
-    `평가: ${run.provider} ${run.model} (${run.startedAt})`,
+    `평가: ${run.provider} ${run.model}${run.source ? ` · 정책 ${run.source === "db" ? "DB" : "API"}` : ""} (${run.startedAt})`,
     `이해 대분류 ${s.majorOk}/${s.ran} · 중분류 ${s.minorOk}/${s.minorScored}`,
     `찾기 실패 ${s.findFailed}/${s.findLabeled} (라벨된 질문 중 relevant가 상위 카드에 다 나오지 않음, D22 도입 조건은 3 이상)`,
     `판정 일치 ${s.judgeAgree}/${s.judgeCompared} · 잘못된 "가능" ${s.falsePossible}건`,

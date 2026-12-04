@@ -1,11 +1,11 @@
 // 질문 한 턴을 가짜 Groq와 저장 샘플로 돌린다. API·Groq를 부르지 않는다.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answer, JUDGE_INPUT_BUDGET } from "./answer.ts";
+import { answer, JUDGE_INPUT_BUDGET, reJudge } from "./answer.ts";
 import type { Deps } from "./answer.ts";
 import { BadRequest, parseChatRequest } from "./validate.ts";
 import type { ChatRequest } from "./types.ts";
-import type { ChatJson, Message } from "../llm/groq.ts";
+import type { ChatJson, Message } from "../llm/client.ts";
 import { estimateTokens, judgeMessages, parseJudgements } from "../llm/judge.ts";
 import { parseUnderstanding } from "../llm/understand.ts";
 import { medianIncomeTable } from "../policy/medianIncome.ts";
@@ -42,18 +42,19 @@ const deps = (chat: ChatJson, pages: (q: PolicyQuery) => typeof subsidyPage, que
   today: SAMPLE_DAY,
 });
 
-test("질문 A 한 턴: 키워드로 좁혀 11건이 남고, 상위 8건 카드와 나머지 3건을 돌려준다 (M1)", async () => {
+test("질문 A 한 턴: 키워드로 좁혀 11건이 남고, 상위 5건 카드와 나머지 6건을 돌려준다 (M1, log/050)", async () => {
   const { chat, calls } = fakeChat({ major: "일자리", minor: null, keyword: "보조금", terms: ["지원금", "보조금", "수당"] });
   const res = await answer(REQ_A, deps(chat, () => subsidyPage));
   assert.equal(calls.length, 2);
   assert.equal(res.matched, 11);
-  assert.equal(res.cards.length, 8);
-  assert.equal(res.more, 3);
+  assert.equal(res.cards.length, 5);
+  assert.equal(res.more, 6);
   assert.deepEqual(res.query, { major: "일자리", minor: null, keyword: "보조금", terms: ["지원금", "보조금", "수당"] });
 });
 
 test("서버 코드 판정이 LLM의 '가능'보다 앞선다: 군인 대상 정책은 '확인 필요'로 내려간다 (D10)", async () => {
-  const { chat } = fakeChat({ major: "일자리", keyword: "보조금", terms: ["지원금"] }, "가능");
+  // 순위와 상관없이 판정 규칙을 보려고 질문 단어로 군인 대상 정책을 맨 앞에 올린다
+  const { chat } = fakeChat({ major: "일자리", keyword: "보조금", terms: ["군장병", "전자책"] }, "가능");
   const res = await answer(REQ_A, deps(chat, () => subsidyPage));
   const soldier = res.cards.find((c) => c.name === "군장병 전자책 구독·구매 지원");
   assert.equal(soldier?.verdict, "확인 필요");
@@ -166,4 +167,111 @@ test("trace는 필터 통과 정책 전체와 판정에 넘긴 정책을 알려 
   assert.equal(t.matched.length, res.matched);
   assert.deepEqual(t.picked.map((p) => p.id), res.cards.map((c) => c.id));
   assert.deepEqual(Object.keys(res).sort(), ["cards", "matched", "more", "query"]);
+});
+
+// 이어지는 대화(D21): 확인 질문에 답하면 그 정책만 다시 판정한다
+const CARE = subsidyPage.policies.find((p) => p.name === "사회복지시설 돌봄보조 인력 지원")!;
+const SKILL = subsidyPage.policies.find((p) => p.name.includes("국가기술자격 응시료"))!;
+const SUBSIDY_QUERY = { major: "일자리", minor: null, keyword: "보조금" };
+
+/** 판정 단계만 부른다. 받은 메시지를 남기고 정해 둔 판정을 돌려준다 */
+const judgeOnly = (verdict: string) => {
+  const calls: Message[][] = [];
+  const chat: ChatJson = async (messages) => {
+    calls.push(messages);
+    const ids = [...messages[1].content.matchAll(/"id":"([^"]+)"/g)].map((m) => m[1]);
+    return { json: { results: [...new Set(ids)].map((id) => ({ id, verdict, reason: "답을 반영했다", ask_user: null })) }, usage: null };
+  };
+  return { chat, calls };
+};
+
+test("서버가 낸 특화 요건 질문에 '예'라고 답하면 요건을 충족한 것으로 보고, 이해 단계 없이 그 정책만 다시 판정한다 (D21)", async () => {
+  const first = await answer(REQ_A, deps(fakeChat({ major: "일자리", keyword: "보조금", terms: ["지원금"] }, "가능").chat, () => subsidyPage));
+  const care = first.cards.find((c) => c.id === CARE.id)!;
+  assert.equal(care.verdict, "확인 필요");
+  const { chat, calls } = judgeOnly("가능");
+  const res = await reJudge(
+    { ...REQ_A, followUp: { query: SUBSIDY_QUERY, answers: [{ policyId: CARE.id, question: care.askUser!, answer: "예" }] } },
+    deps(chat, () => subsidyPage),
+  );
+  assert.equal(calls.length, 1);
+  assert.deepEqual(res.cards.map((c) => [c.id, c.verdict]), [[CARE.id, "가능"]]);
+  assert.equal(res.more, 0);
+});
+
+test("서버 질문에 '아니오'면 LLM을 부르지 않고 '불가', '모름'이면 '확인 필요'로 남는다", async () => {
+  const care = (await answer(REQ_A, deps(fakeChat({ major: "일자리", keyword: "보조금", terms: [] }).chat, () => subsidyPage))).cards.find((c) => c.id === CARE.id)!;
+  const no = judgeOnly("가능");
+  const resNo = await reJudge({ ...REQ_A, followUp: { query: SUBSIDY_QUERY, answers: [{ policyId: CARE.id, question: care.askUser!, answer: "아니오" }] } }, deps(no.chat, () => subsidyPage));
+  assert.equal(no.calls.length, 0);
+  assert.equal(resNo.cards[0].verdict, "불가");
+  assert.match(resNo.cards[0].reason, /아니오/);
+  const unsure = judgeOnly("가능");
+  const resUnsure = await reJudge({ ...REQ_A, followUp: { query: SUBSIDY_QUERY, answers: [{ policyId: CARE.id, question: care.askUser!, answer: "모름" }] } }, deps(unsure.chat, () => subsidyPage));
+  assert.equal(resUnsure.cards[0].verdict, "확인 필요");
+});
+
+test("LLM이 낸 확인 질문의 답은 판정 프롬프트에 정책 번호와 함께 들어간다", async () => {
+  const { chat, calls } = judgeOnly("가능");
+  const question = "국가기술자격 시험에 응시할 예정인가요?";
+  await reJudge({ ...REQ_A, followUp: { query: SUBSIDY_QUERY, answers: [{ policyId: SKILL.id, question, answer: "예" }] } }, deps(chat, () => subsidyPage));
+  const prompt = calls[0][1].content;
+  assert.ok(prompt.includes("사용자가 답한 확인 질문"));
+  assert.ok(prompt.includes(`${question} → 예`));
+  assert.ok(prompt.includes(SKILL.id));
+});
+
+test("다시 판정할 정책이 검색에서 사라졌으면 그 카드는 빼고, 좁힌 요청에 없으면 넓힌 요청에서 찾는다", async () => {
+  const queries: PolicyQuery[] = [];
+  const { chat } = judgeOnly("가능");
+  const res = await reJudge(
+    { ...REQ_A, followUp: { query: SUBSIDY_QUERY, answers: [{ policyId: SKILL.id, question: "질문", answer: "예" }, { policyId: "R9999999999999", question: "질문", answer: "예" }] } },
+    deps(chat, (q) => (q.plcyKywdNm ? emptyPage : subsidyPage), queries),
+  );
+  assert.deepEqual(res.cards.map((c) => c.id), [SKILL.id]);
+  assert.deepEqual(queries.map((q) => q.plcyKywdNm ?? null), ["보조금", null]);
+});
+
+test("followUp 검증: 검색 요청값은 코드정의서 목록 안, 답은 선택지만 받는다", () => {
+  const ok = { query: SUBSIDY_QUERY, answers: [{ policyId: "R2026", question: "해당하나요?", answer: "예" }] };
+  assert.deepEqual(parseChatRequest({ ...REQ_A, followUp: ok }).followUp, ok);
+  const bad = [
+    { ...ok, query: { ...ok.query, major: "아무거나" } },
+    { ...ok, query: { ...ok.query, keyword: "서울 사는 26살" } },
+    { ...ok, answers: [{ ...ok.answers[0], answer: "연봉 3천" }] },
+    { ...ok, answers: [] },
+    { ...ok, answers: [{ ...ok.answers[0], policyId: "../x" }] },
+  ];
+  for (const followUp of bad) assert.throws(() => parseChatRequest({ ...REQ_A, followUp }), BadRequest, JSON.stringify(followUp));
+  assert.equal(parseChatRequest(REQ_A).followUp, undefined);
+});
+
+test("좁힌 요청이 5건보다 적으면 대분류로 넓혀 합치고, 좁힌 결과는 잃지 않는다(log/041 창업 질문)", async () => {
+  const queries: PolicyQuery[] = [];
+  const few = { total: 2, policies: subsidyPage.policies.filter((p) => p.name.includes("취업날개") || p.name.includes("응시료")) };
+  const { chat } = fakeChat({ major: "일자리", minor: null, keyword: "보조금", terms: ["지원금"] });
+  const res = await answer(REQ_A, deps(chat, (q) => (q.plcyKywdNm ? few : subsidyPage), queries));
+  assert.deepEqual(queries.map((q) => q.plcyKywdNm ?? null), ["보조금", null]);
+  assert.ok(res.matched > few.policies.length);
+  for (const p of few.policies) assert.ok(res.cards.some((c) => c.id === p.id) || res.more > 0, p.name);
+  assert.equal(new Set(res.cards.map((c) => c.id)).size, res.cards.length);
+});
+
+test("대분류와 중분류가 맞지 않으면 중분류 쪽 대분류를 쓴다(평가 E01: 복지문화 + 취업 → 일자리)", () => {
+  assert.equal(parseUnderstanding({ major: "복지문화", minor: "취업", terms: [] }).major, "일자리");
+  assert.equal(parseUnderstanding({ major: "참여권리", minor: "권익보호", terms: [] }).major, "참여권리");
+  assert.equal(parseUnderstanding({ major: "일자리", minor: "권익보호", terms: [] }).major, "일자리");
+  assert.equal(parseUnderstanding({ major: "엉뚱함", minor: "기숙사", terms: [] }).major, "주거");
+  assert.equal(parseUnderstanding({ major: "주거", minor: null, terms: [] }).major, "주거");
+});
+
+test("판정 프롬프트(log/051): 오늘 날짜를 주고, 내부 사업·끝난 기간은 '불가', 한정된 대상은 말하지 않았으면 '확인 필요' 규칙이 들어 있다", async () => {
+  const [system, user] = judgeMessages(REQ_A.profile, subsidyPage.policies.slice(0, 1), undefined, new Date(2026, 11, 4));
+  assert.match(user.content, /^오늘: 2026-12-04/);
+  assert.match(system.content, /정부·기관 내부 사업/);
+  assert.match(system.content, /이미 끝났을 때/);
+  assert.match(system.content, /사용자가 그렇다고 말하지 않았으면 "확인 필요"/);
+  const { chat, calls } = fakeChat({ major: "일자리", keyword: "보조금", terms: ["지원금"] });
+  await answer(REQ_A, deps(chat, () => subsidyPage));
+  assert.match(calls[1][1].content, /^오늘: 2026-11-08/);
 });

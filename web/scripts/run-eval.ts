@@ -1,28 +1,42 @@
 // 사람이 로컬에서 실제 키로 평가 세트를 돌리는 스크립트(AI 도구는 실행하지 않는다, AGENTS.md "API 키").
-//   cd web && node --env-file=../.env scripts/run-eval.ts > ../experiments/eval/runs/<날짜>-groq.json
-//   특정 질문만: ... scripts/run-eval.ts E01 E03
+//   cd web && node --env-file=../.env scripts/run-eval.ts --out ../experiments/eval/runs/<날짜>-groq.json
+//   다른 업체(D23): LLM_PROVIDER=gemini LLM_MODEL=<모델> 를 앞에 붙인다(PowerShell은 $env:LLM_PROVIDER="gemini" 먼저).
+//   특정 질문만: ... scripts/run-eval.ts --out <파일> E01 E03
+// --out은 폴더가 없으면 만들고 UTF-8로 쓴다(PowerShell의 > 는 UTF-16으로 저장해서 쓰지 않는다). --out이 없으면 기록을 stdout에 찍는다.
 // 질문 하나에 온통청년 최대 2회, LLM 2회. 10개면 LLM 약 6만 토큰이고, 분당 한도 때문에 몇 분 걸린다.
 // stdout에는 실행 기록(JSON)만, 진행 상황과 채점표는 stderr에 찍는다. 키는 찍지 않는다.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { answer } from "../lib/chat/answer.ts";
 import { CASES } from "../lib/eval/cases.ts";
 import { formatReport, scoreRun } from "../lib/eval/score.ts";
 import type { CaseRun, Run, Tokens } from "../lib/eval/score.ts";
-import { groqChatJson, MODEL } from "../lib/llm/groq.ts";
+import { chatJson, llmFromEnv } from "../lib/llm/client.ts";
 import type { Policy } from "../lib/policy/types.ts";
-import { fetchPolicies } from "../lib/sources/youthcenter.ts";
+import { policySourceFromEnv } from "../lib/sources/policies.ts";
 import { retryOnRateLimit } from "./retry.ts";
 
-const youthKey = process.env.YOUTHCENTER_API_KEY;
-const groqKey = process.env.GROQ_API_KEY;
-if (!youthKey || !groqKey) {
-  console.error("사용법: node --env-file=../.env scripts/run-eval.ts [E01 E02 ...]  (.env에 YOUTHCENTER_API_KEY, GROQ_API_KEY 필요)");
+const source = policySourceFromEnv(process.env);
+const llm = llmFromEnv(process.env);
+if ("error" in source || "error" in llm) {
+  console.error("사용법: node --env-file=../.env scripts/run-eval.ts [E01 E02 ...]  (.env에 정책 DB 또는 YOUTHCENTER_API_KEY, LLM 키 필요)");
+  if ("error" in source) console.error(source.error);
+  if ("error" in llm) console.error(llm.error);
   process.exit(1);
 }
-const only = process.argv.slice(2);
+const args = process.argv.slice(2);
+const outAt = args.indexOf("--out");
+const outPath = outAt >= 0 ? args[outAt + 1] : undefined;
+if (outAt >= 0 && !outPath) {
+  console.error("--out 뒤에 저장할 파일 경로를 적는다");
+  process.exit(1);
+}
+const only = args.filter((a, i) => a !== "--out" && i !== outAt + 1 && /^E\d+$/.test(a));
 const cases = only.length > 0 ? CASES.filter((c) => only.includes(c.id)) : CASES;
 
-const chat = retryOnRateLimit(groqChatJson(groqKey));
-const run: Run = { provider: "groq", model: MODEL, startedAt: new Date().toISOString(), cases: [] };
+const chat = retryOnRateLimit(chatJson(llm));
+console.error(`정책 출처: ${source.kind === "db" ? "정책 DB" : "온통청년 API"}`);
+const run: Run = { provider: llm.provider.id, model: llm.model, source: source.kind, startedAt: new Date().toISOString(), cases: [] };
 
 for (const c of cases) {
   console.error(`${c.id} 실행 중`);
@@ -48,7 +62,7 @@ for (const c of cases) {
           tokens.push({ prompt: r.usage?.prompt_tokens ?? 0, completion: r.usage?.completion_tokens ?? 0 });
           return r;
         },
-        fetchPolicies: (query) => fetchPolicies(query, youthKey),
+        fetchPolicies: source.fetch,
         today: new Date(),
         trace: (t) => (trace = t),
       },
@@ -59,5 +73,12 @@ for (const c of cases) {
   }
 }
 
-console.log(JSON.stringify(run, null, 2));
+const json = JSON.stringify(run, null, 2) + "\n";
+if (outPath) {
+  mkdirSync(dirname(outPath), { recursive: true });
+  writeFileSync(outPath, json, "utf8");
+  console.error(`실행 기록을 저장했다: ${outPath}`);
+} else {
+  process.stdout.write(json);
+}
 console.error("\n" + formatReport(run, scoreRun(CASES, run)));
