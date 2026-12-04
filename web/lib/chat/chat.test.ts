@@ -244,3 +244,14 @@ test("followUp 검증: 검색 요청값은 코드정의서 목록 안, 답은 �
   for (const followUp of bad) assert.throws(() => parseChatRequest({ ...REQ_A, followUp }), BadRequest, JSON.stringify(followUp));
   assert.equal(parseChatRequest(REQ_A).followUp, undefined);
 });
+
+test("좁힌 요청이 5건보다 적으면 대분류로 넓혀 합치고, 좁힌 결과는 잃지 않는다(log/041 창업 질문)", async () => {
+  const queries: PolicyQuery[] = [];
+  const few = { total: 2, policies: subsidyPage.policies.filter((p) => p.name.includes("취업날개") || p.name.includes("응시료")) };
+  const { chat } = fakeChat({ major: "일자리", minor: null, keyword: "보조금", terms: ["지원금"] });
+  const res = await answer(REQ_A, deps(chat, (q) => (q.plcyKywdNm ? few : subsidyPage), queries));
+  assert.deepEqual(queries.map((q) => q.plcyKywdNm ?? null), ["보조금", null]);
+  assert.ok(res.matched > few.policies.length);
+  for (const p of few.policies) assert.ok(res.cards.some((c) => c.id === p.id) || res.more > 0, p.name);
+  assert.equal(new Set(res.cards.map((c) => c.id)).size, res.cards.length);
+});

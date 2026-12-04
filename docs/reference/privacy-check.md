@@ -10,7 +10,7 @@
 | --- | --- | --- | --- | --- | --- |
 | 질문 문장(300자) | sessionStorage | 요청 처리 중 메모리에만 | **보내지 않음** | 보냄(D10) | `chat.test.ts` "개인정보: 공공 API 요청에는…" |
 | 나이·취업·학력·혼인·소득 구간·주택·가구원 수(선택지) | sessionStorage | 메모리에만 | 보내지 않음(필터는 서버에서) | 보냄(D10) | 같은 테스트, `judge.ts` `describeProfile` |
-| 시군구 코드 | sessionStorage | 메모리에만 | 보냄(`zipCd`, 지역 필터) | 보내지 않음 | 같은 테스트 |
+| 시군구 코드 | sessionStorage | 메모리에만 | 보냄(`zipCd`, 지역 필터). 정책 DB를 쓰면 DB에 같은 값만 보낸다 | 보내지 않음 | 같은 테스트, `db.test.ts` "DB 요청: …" |
 | 확인 질문의 답(예·아니오·모름) | sessionStorage | 메모리에만 | 보내지 않음 | 보냄(D21) | `chat.test.ts` "followUp 검증…", "LLM이 낸 확인 질문의 답은…" |
 | LLM이 고른 분류·키워드 | sessionStorage(응답에 포함) | 메모리에만 | 보냄(코드정의서 목록 안의 값만) | - | `chat.test.ts`, `validate.ts` `parseFollowUp` |
 

@@ -73,3 +73,65 @@ test("예전 JWT 키는 Authorization에도 넣고, 실패하면 응답 본문 �
   await assert.rejects(upsertRows(db, [toRow(policies[0], AT)], fake(() => new Response("row data 홍길동", { status: 400 }))), /^Error: Supabase upsert HTTP 400$/);
   assert.equal(calls[0].headers.get("authorization"), "Bearer eyJ.legacy");
 });
+
+// 서버가 정책 DB를 읽는 쪽(log/047)
+import { buildQueryUrl, dbPolicies, DbError } from "./read.ts";
+import { MAJOR, MAJOR_NAMES, MINOR, MINOR_NAMES } from "../llm/vocab.ts";
+import { policySourceFromEnv } from "../sources/policies.ts";
+
+test("분류 이름 표: LLM이 고르는 값마다 예전 이름을 포함하고, 바뀐 이름은 DB에서 확인한 글자 그대로다(log/046)", () => {
+  for (const m of MAJOR) assert.ok(MAJOR_NAMES[m].includes(m), m);
+  for (const m of MINOR) assert.ok(MINOR_NAMES[m].includes(m), m);
+  const hex = (s: string) => Buffer.from(s, "utf8").toString("hex");
+  assert.equal(hex(MAJOR_NAMES.복지문화[1]), "eab888ec9cb5efbda5ebb3b5eca780efbda5ebacb8ed9994");
+  assert.equal(hex(MAJOR_NAMES.교육[1]), "eab590ec9ca1efbda5eca781ec9785ed9b88eba0a8");
+  assert.equal(hex(MAJOR_NAMES.참여권리[1]), "ecb0b8ec97acefbda5eab8b0ebb098");
+  assert.equal(hex(MINOR_NAMES.온라인교육[1]), "ec98a8c2b7ec98a4ed9484eb9dbcec9db8eab590ec9ca1");
+  assert.deepEqual(MINOR_NAMES.문화활동, ["문화활동", "문화활동 및 생활지원"]);
+});
+
+test("DB 요청: 지역은 포함, 분류는 예전·지금 이름 중 하나, 키워드는 포함, 마감 구분 제외. 그 밖의 값은 보내지 않는다", () => {
+  const url = new URL(buildQueryUrl({ url: "https://ref.supabase.co/" }, { zipCd: "11110", lclsfNm: "복지문화", mclsfNm: "문화활동", plcyKywdNm: "바우처" }));
+  assert.equal(url.pathname, "/rest/v1/policies");
+  const p = Object.fromEntries(url.searchParams);
+  assert.deepEqual(p, {
+    select: "*",
+    closed: "is.false",
+    limit: "1000",
+    region_codes: 'cs.{"11110"}',
+    majors: `ov.{"복지문화","금융･복지･문화"}`,
+    minors: 'ov.{"문화활동","문화활동 및 생활지원"}',
+    keywords: 'cs.{"바우처"}',
+  });
+  const bare = Object.fromEntries(new URL(buildQueryUrl({ url: "https://ref.supabase.co" }, { zipCd: "11110", lclsfNm: "일자리" })).searchParams);
+  assert.deepEqual(Object.keys(bare).sort(), ["closed", "limit", "majors", "region_codes", "select"]);
+});
+
+test("DB 응답 행을 Policy로 바꾸고, 같은 요청은 캐시에서 돌려준다. 실패는 상태만 알린다", async () => {
+  const rows = policies.slice(0, 3).map((p) => toRow(p, AT));
+  let calls = 0;
+  let seen: Headers | undefined;
+  const read = dbPolicies({ url: "https://ref.supabase.co", key: "sb_publishable_TEST" }, (async (_u: string, init: RequestInit) => {
+    calls++;
+    seen = new Headers(init.headers);
+    return Response.json(rows);
+  }) as typeof fetch);
+  const q = { zipCd: "11545", lclsfNm: "주거" };
+  const page = await read(q);
+  assert.deepEqual(page.policies, policies.slice(0, 3));
+  assert.equal(page.total, 3);
+  await read(q);
+  assert.equal(calls, 1);
+  assert.equal(seen?.get("apikey"), "sb_publishable_TEST");
+  assert.equal(seen?.get("authorization"), null);
+  const broken = dbPolicies({ url: "https://ref.supabase.co", key: "k" }, (async () => new Response("rows 홍길동", { status: 500 })) as typeof fetch);
+  await assert.rejects(broken({ zipCd: "11590", lclsfNm: "주거" }), (e: unknown) => e instanceof DbError && e.message === "정책 DB HTTP 500");
+});
+
+test("정책 출처: DB 설정이 있으면 DB, 없으면 온통청년 API, 둘 다 없으면 무엇을 채울지 알린다", () => {
+  const db = policySourceFromEnv({ SUPABASE_URL: "https://ref.supabase.co", SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x", YOUTHCENTER_API_KEY: "y" });
+  assert.ok(!("error" in db) && db.kind === "db");
+  const api = policySourceFromEnv({ SUPABASE_URL: "https://ref.supabase.co", YOUTHCENTER_API_KEY: "y" });
+  assert.ok(!("error" in api) && api.kind === "api");
+  assert.ok("error" in policySourceFromEnv({}));
+});

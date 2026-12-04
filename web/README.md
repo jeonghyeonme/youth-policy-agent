@@ -47,6 +47,7 @@ npm run lint && npm run typecheck && npm test && npm run build
 | `lib/ui/options.ts` | 화면 선택지. 지역은 지금 서울 25개 구만 | D10 |
 | `lib/ui/session.ts`, `lib/ui/send.ts` | 대화 저장(sessionStorage), `api/chat` 호출 결과를 화면 상태로 | D11 |
 | `lib/db/policies.ts`, `lib/db/rest.ts` | 정책 DB(Supabase) 한 행 ↔ Policy, 적재용 REST 호출(secret 키) | D18 |
+| `lib/db/read.ts`, `lib/sources/policies.ts` | 서버가 정책 DB를 읽는다(publishable 키). DB 설정이 없으면 온통청년 API. 분류는 예전·지금 이름을 함께 찾는다(`vocab.ts`의 `MAJOR_NAMES`) | D18, log/046 |
 | `supabase/migrations/` | 정책 DB 표 정의(policies, RLS 읽기 전용) | D18 |
 | `scripts/sync-policies.ts` | 온통청년 전체 → Supabase 적재. 매일 GitHub Actions(`.github/workflows/sync-policies.yml`, 켜기 전까지 꺼짐) | D18 |
 | `lib/policy/codes.ts` | 코드정의서 이름표. 판정 이유와 화면 선택지가 함께 쓴다 | |

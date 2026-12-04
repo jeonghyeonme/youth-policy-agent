@@ -49,3 +49,21 @@ export type Keyword = (typeof KEYWORD)[number];
 
 export const pick = <T extends string>(allowed: readonly T[], value: unknown): T | null =>
   typeof value === "string" && (allowed as readonly string[]).includes(value) ? (value as T) : null;
+
+/**
+ * 온통청년이 2026년 하반기에 분류 이름을 바꿨다(log/046). 예전·지금 이름이 섞여 있어 둘 다로 찾는다.
+ * LLM은 위 목록(예전 이름)에서 고르고, 검색할 때 이 표로 넓힌다. 가운뎃점은 대분류가 U+FF65, 중분류가 U+00B7이다(DB에서 확인).
+ */
+export const MAJOR_NAMES: Readonly<Record<Major, readonly string[]>> = {
+  일자리: ["일자리"],
+  주거: ["주거"],
+  교육: ["교육", "교육\uFF65직업훈련"],
+  복지문화: ["복지문화", "금융\uFF65복지\uFF65문화"],
+  참여권리: ["참여권리", "참여\uFF65기반"],
+};
+
+export const MINOR_NAMES: Readonly<Record<Minor, readonly string[]>> = {
+  ...(Object.fromEntries(MINOR.map((m) => [m, [m]])) as unknown as Record<Minor, readonly string[]>),
+  문화활동: ["문화활동", "문화활동 및 생활지원"],
+  온라인교육: ["온라인교육", "온\u00B7오프라인교육"],
+};

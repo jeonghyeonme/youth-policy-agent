@@ -42,6 +42,8 @@ beforeEach(() => {
   process.env.YOUTHCENTER_API_KEY = SECRETS[0];
   process.env.GROQ_API_KEY = SECRETS[1];
   delete process.env.LLM_PROVIDER;
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_PUBLISHABLE_KEY;
   console.error = (...args: unknown[]) => void logs.push(args.map(String).join(" "));
 });
 afterEach(() => {
@@ -127,4 +129,30 @@ test("키가 없으면 500 설정 안내, 요청이 이상하면 400", async () 
   process.env.GROQ_API_KEY = SECRETS[1];
   const bad = await POST(new Request("http://test/api/chat", { method: "POST", body: "{not json" }));
   assert.equal(bad.status, 400);
+});
+
+test("정책 DB 설정이 있으면 온통청년 대신 DB를 읽고, DB가 실패하면 502와 안내", async () => {
+  const { parseResponse } = await import("../../../lib/sources/youthcenter.ts");
+  const { toRow } = await import("../../../lib/db/policies.ts");
+  const rows = parseResponse(SUBSIDY).policies.map((p) => toRow(p, "2026-12-04T00:00:00.000Z"));
+  process.env.SUPABASE_URL = "https://ref.supabase.co";
+  process.env.SUPABASE_PUBLISHABLE_KEY = "sb_publishable_TEST";
+  let calls = 0;
+  const hosts: string[] = [];
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    const host = new URL(String(url)).host;
+    hosts.push(host);
+    if (host === "ref.supabase.co") return Response.json(rows);
+    if (host === "api.groq.com") return ++calls === 1 ? understood() : allPossible(String(init?.body));
+    throw new Error(`예상 밖 호출: ${host}`);
+  }) as typeof fetch;
+  const ok = await post("11380");
+  assert.equal(ok.status, 200);
+  assert.ok((ok.body.cards ?? []).length > 0);
+  assert.ok(!hosts.includes("www.youthcenter.go.kr"));
+  globalThis.fetch = (async (url: string | URL) => (new URL(String(url)).host === "ref.supabase.co" ? new Response("", { status: 503 }) : understood())) as typeof fetch;
+  const down = await post("11410");
+  assert.equal(down.status, 502);
+  assert.match(down.body.error ?? "", /정책 정보/);
+  assertCleanLogs();
 });

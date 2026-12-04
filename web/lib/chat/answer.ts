@@ -25,6 +25,9 @@ export type Deps = {
 /** 판정 프롬프트 입력 토큰 상한. 분당 8,000토큰 가정에서 출력·이해 단계 몫을 남긴다(D9, groq-models.md). */
 export const JUDGE_INPUT_BUDGET = 4_500;
 
+/** 좁힌 요청의 결과가 이보다 적으면 넓혀서 합친다. 순위가 키워드 일치를 앞에 두므로 좁힌 결과가 위에 남는다(D9) */
+export const WIDEN_BELOW = 5;
+
 const toProfile = (p: ChatRequest["profile"]): Profile => ({
   age: p.age,
   region: p.sggCode,
@@ -69,12 +72,16 @@ export const answer = async (req: ChatRequest, deps: Deps): Promise<ChatResponse
   const u = await understand(req.question, deps.chat);
   const profile = toProfile(req.profile);
 
-  // 1단계: 요청 좁히기. 키워드로 좁혀 0건이면 대분류만으로 한 번 더 부른다(호출 최대 2회).
+  // 1단계: 요청 좁히기. 좁혀서 몇 건 안 나오면 대분류만으로 한 번 더 불러 합친다(호출 최대 2회).
+  // 0건일 때만 넓히던 규칙이 1건만 남은 창업 질문에서 다른 창업 지원을 놓쳤다(log/041).
   const base: PolicyQuery = { zipCd: req.profile.sggCode, lclsfNm: u.major };
   const narrowed: PolicyQuery = { ...base, mclsfNm: u.minor ?? undefined, plcyKywdNm: u.keyword ?? undefined };
   const filterPage = (page: PolicyPage): Policy[] => dedupe(page.policies.filter((p) => passesFilter(p, profile, deps.today)));
   let matched = filterPage(await deps.fetchPolicies(narrowed));
-  if (matched.length === 0 && (u.minor || u.keyword)) matched = filterPage(await deps.fetchPolicies(base));
+  if (matched.length < WIDEN_BELOW && (u.minor || u.keyword)) {
+    const seen = new Set(matched.map((p) => p.id));
+    matched = dedupe([...matched, ...filterPage(await deps.fetchPolicies(base)).filter((p) => !seen.has(p.id))]);
+  }
 
   // 3단계: 순위 상위 N건. 판정 프롬프트가 예산을 넘으면 뒤에서부터 줄인다.
   let picked = top(matched, profile, u.terms, TOP_N);

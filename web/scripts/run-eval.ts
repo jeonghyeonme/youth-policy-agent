@@ -13,13 +13,14 @@ import { formatReport, scoreRun } from "../lib/eval/score.ts";
 import type { CaseRun, Run, Tokens } from "../lib/eval/score.ts";
 import { chatJson, llmFromEnv } from "../lib/llm/client.ts";
 import type { Policy } from "../lib/policy/types.ts";
-import { fetchPolicies } from "../lib/sources/youthcenter.ts";
+import { policySourceFromEnv } from "../lib/sources/policies.ts";
 import { retryOnRateLimit } from "./retry.ts";
 
-const youthKey = process.env.YOUTHCENTER_API_KEY;
+const source = policySourceFromEnv(process.env);
 const llm = llmFromEnv(process.env);
-if (!youthKey || "error" in llm) {
-  console.error("사용법: node --env-file=../.env scripts/run-eval.ts [E01 E02 ...]  (.env에 YOUTHCENTER_API_KEY와 LLM 키 필요)");
+if ("error" in source || "error" in llm) {
+  console.error("사용법: node --env-file=../.env scripts/run-eval.ts [E01 E02 ...]  (.env에 정책 DB 또는 YOUTHCENTER_API_KEY, LLM 키 필요)");
+  if ("error" in source) console.error(source.error);
   if ("error" in llm) console.error(llm.error);
   process.exit(1);
 }
@@ -34,7 +35,8 @@ const only = args.filter((a, i) => a !== "--out" && i !== outAt + 1 && /^E\d+$/.
 const cases = only.length > 0 ? CASES.filter((c) => only.includes(c.id)) : CASES;
 
 const chat = retryOnRateLimit(chatJson(llm));
-const run: Run = { provider: llm.provider.id, model: llm.model, startedAt: new Date().toISOString(), cases: [] };
+console.error(`정책 출처: ${source.kind === "db" ? "정책 DB" : "온통청년 API"}`);
+const run: Run = { provider: llm.provider.id, model: llm.model, source: source.kind, startedAt: new Date().toISOString(), cases: [] };
 
 for (const c of cases) {
   console.error(`${c.id} 실행 중`);
@@ -60,7 +62,7 @@ for (const c of cases) {
           tokens.push({ prompt: r.usage?.prompt_tokens ?? 0, completion: r.usage?.completion_tokens ?? 0 });
           return r;
         },
-        fetchPolicies: (query) => fetchPolicies(query, youthKey),
+        fetchPolicies: source.fetch,
         today: new Date(),
         trace: (t) => (trace = t),
       },
