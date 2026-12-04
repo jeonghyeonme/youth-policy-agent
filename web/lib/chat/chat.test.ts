@@ -264,3 +264,14 @@ test("대분류와 중분류가 맞지 않으면 중분류 쪽 대분류를 쓴�
   assert.equal(parseUnderstanding({ major: "엉뚱함", minor: "기숙사", terms: [] }).major, "주거");
   assert.equal(parseUnderstanding({ major: "주거", minor: null, terms: [] }).major, "주거");
 });
+
+test("판정 프롬프트(log/051): 오늘 날짜를 주고, 내부 사업·끝난 기간은 '불가', 한정된 대상은 말하지 않았으면 '확인 필요' 규칙이 들어 있다", async () => {
+  const [system, user] = judgeMessages(REQ_A.profile, subsidyPage.policies.slice(0, 1), undefined, new Date(2026, 11, 4));
+  assert.match(user.content, /^오늘: 2026-12-04/);
+  assert.match(system.content, /정부·기관 내부 사업/);
+  assert.match(system.content, /이미 끝났을 때/);
+  assert.match(system.content, /사용자가 그렇다고 말하지 않았으면 "확인 필요"/);
+  const { chat, calls } = fakeChat({ major: "일자리", keyword: "보조금", terms: ["지원금"] });
+  await answer(REQ_A, deps(chat, () => subsidyPage));
+  assert.match(calls[1][1].content, /^오늘: 2026-11-08/);
+});

@@ -85,13 +85,13 @@ export const answer = async (req: ChatRequest, deps: Deps): Promise<ChatResponse
 
   // 3단계: 순위 상위 N건. 판정 프롬프트가 예산을 넘으면 뒤에서부터 줄인다.
   let picked = top(matched, profile, u.terms, u.keyword, TOP_N);
-  while (picked.length > 1 && estimateTokens(judgeMessages(req.profile, picked)) > JUDGE_INPUT_BUDGET) {
+  while (picked.length > 1 && estimateTokens(judgeMessages(req.profile, picked, undefined, deps.today)) > JUDGE_INPUT_BUDGET) {
     picked = picked.slice(0, -1);
   }
 
   deps.trace?.({ matched, picked });
 
-  const judged = picked.length > 0 ? await judgeOrSkip(req.profile, picked, deps.chat) : new Map<string, Judgement>();
+  const judged = picked.length > 0 ? await judgeOrSkip(req.profile, picked, deps.chat, undefined, deps.today) : new Map<string, Judgement>();
   const cards = picked.map((p) => toCard(p, merge(codeCheck(p, profile), judged.get(p.id) ?? MISSING)));
 
   return {
@@ -134,7 +134,7 @@ export const reJudge = async (req: ChatRequest & { followUp: FollowUp }, deps: D
   const answered: Answered = new Map(toJudge.map((p) => [p.id, resolved.get(p.id)!.rest.map(({ question, answer }) => ({ question, answer }))]));
   deps.trace?.({ matched: policies, picked: toJudge });
 
-  const judged = toJudge.length > 0 ? await judgeOrSkip(req.profile, toJudge, deps.chat, answered) : new Map<string, Judgement>();
+  const judged = toJudge.length > 0 ? await judgeOrSkip(req.profile, toJudge, deps.chat, answered, deps.today) : new Map<string, Judgement>();
   const cards = policies.map((p) => {
     const { code } = resolved.get(p.id)!;
     return toCard(p, code?.verdict === "불가" ? code : merge(code, judged.get(p.id) ?? MISSING));
