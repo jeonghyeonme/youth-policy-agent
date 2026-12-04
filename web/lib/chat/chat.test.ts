@@ -42,18 +42,19 @@ const deps = (chat: ChatJson, pages: (q: PolicyQuery) => typeof subsidyPage, que
   today: SAMPLE_DAY,
 });
 
-test("질문 A 한 턴: 키워드로 좁혀 11건이 남고, 상위 8건 카드와 나머지 3건을 돌려준다 (M1)", async () => {
+test("질문 A 한 턴: 키워드로 좁혀 11건이 남고, 상위 5건 카드와 나머지 6건을 돌려준다 (M1, log/050)", async () => {
   const { chat, calls } = fakeChat({ major: "일자리", minor: null, keyword: "보조금", terms: ["지원금", "보조금", "수당"] });
   const res = await answer(REQ_A, deps(chat, () => subsidyPage));
   assert.equal(calls.length, 2);
   assert.equal(res.matched, 11);
-  assert.equal(res.cards.length, 8);
-  assert.equal(res.more, 3);
+  assert.equal(res.cards.length, 5);
+  assert.equal(res.more, 6);
   assert.deepEqual(res.query, { major: "일자리", minor: null, keyword: "보조금", terms: ["지원금", "보조금", "수당"] });
 });
 
 test("서버 코드 판정이 LLM의 '가능'보다 앞선다: 군인 대상 정책은 '확인 필요'로 내려간다 (D10)", async () => {
-  const { chat } = fakeChat({ major: "일자리", keyword: "보조금", terms: ["지원금"] }, "가능");
+  // 순위와 상관없이 판정 규칙을 보려고 질문 단어로 군인 대상 정책을 맨 앞에 올린다
+  const { chat } = fakeChat({ major: "일자리", keyword: "보조금", terms: ["군장병", "전자책"] }, "가능");
   const res = await answer(REQ_A, deps(chat, () => subsidyPage));
   const soldier = res.cards.find((c) => c.name === "군장병 전자책 구독·구매 지원");
   assert.equal(soldier?.verdict, "확인 필요");

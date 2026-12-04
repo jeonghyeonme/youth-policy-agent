@@ -21,24 +21,22 @@ test("나이는 숫자로 읽고 0~0이면 제한 없음이다 (log/017)", () =>
   assert.deepEqual(parsePolicy({ sprtTrgtAgeLmtYn: "N", sprtTrgtMinAge: "17", sprtTrgtMaxAge: "21" }).age, { min: 17, max: 21 });
 });
 
-test("질문 A': 정책 키워드 '보조금'으로 좁힌 73건이 필터 후 11건, 상위 8건은 실험과 같다", () => {
+test("질문 A': 정책 키워드 '보조금'으로 좁힌 73건이 필터 후 11건, 판정에는 상위 5건만 넘긴다", () => {
   const policies = load("probe_kywd_subsidy.json");
   assert.equal(policies.length, 73);
   const passed = policies.filter((p) => passesFilter(p, A, SAMPLE_DAY));
   assert.equal(passed.length, 11);
-  assert.deepEqual(
-    top(passed, A, A_KEYWORDS).map((p) => p.name),
-    [
-      "군장병 전자책 구독·구매 지원",
-      "게임사 프로젝트 현장교육 프로그램",
-      "사회복지시설 돌봄보조 인력 지원",
-      "2026 취업날개 서비스 지원",
-      "청년일자리도약장려금",
-      "2026 서울형 강소기업 육성 지원",
-      "무대기술인턴십 지원",
-      "문화예술 연수단원 지원사업",
-    ],
-  );
+  assert.equal(top(passed, A, A_KEYWORDS).length, 5);
+});
+
+test("순위(log/050): 질문 단어가 이름에 든 정책이 본문에만 든 정책보다 앞, 흔한 단어(청년·지원)는 무시, 고른 정책 키워드는 가산", () => {
+  const passed = load("probe_kywd_subsidy.json").filter((p) => passesFilter(p, A, SAMPLE_DAY));
+  const first = (terms: string[], keyword: string | null = null) => top(passed, A, terms, keyword, 1)[0].name;
+  assert.match(first(["취업"]), /취업/);
+  assert.match(first(["응시료"]), /응시료/);
+  assert.equal(first(["청년", "지원"]), first([]));
+  const withKw = top(passed, A, [], "보조금", passed.length).findIndex((p) => p.keywords.includes("보조금"));
+  assert.equal(withKw, 0);
 });
 
 test("질문 B: 서울 27살 재직자는 6건이 남고 '청년 월세 지원'이 1위다", () => {

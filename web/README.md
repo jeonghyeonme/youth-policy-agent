@@ -30,7 +30,7 @@ npm run lint && npm run typecheck && npm test && npm run build
 | --- | --- | --- |
 | `lib/policy/types.ts` | 정책·사용자 조건 타입. 나이는 숫자로만 판단(0~0은 제한 없음) | log/017 |
 | `lib/policy/filter.ts` | 지역·나이·취업·신청 가능 필터 | D9 2단계 |
-| `lib/policy/rank.ts` | 키워드 일치 → 맞춤도 → 지역 전용 순위, 상위 8건 | D9 3단계 |
+| `lib/policy/rank.ts` | 이름에 든 질문 단어(3점)·본문(1점)·고른 키워드 가산 → 맞춤도 → 지역 전용 순위, 상위 5건 | D9 3단계, log/050 |
 | `lib/policy/codeVerdict.ts` | 코드 요건 판정, LLM 판정과 합치기 | D10 |
 | `lib/sources/youthcenter.ts` | 온통청년 API 요청·응답 해석 | D6, log/011·016 |
 | `lib/sources/cache.ts` | 공공 API 응답 메모리 캐시 | D8 |
