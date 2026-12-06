@@ -14,7 +14,7 @@
 
   <rect class="con" x="0" y="84" width="815" height="76"/>
   <text class="d" x="14" y="115">② 공공 API 일일 호출 한도</text>
-  <text class="b" x="14" y="149">→ 미리 DB에 적재, 질문 땐 DB만 조회</text>
+  <text class="b" x="14" y="149">→ 매일 DB에 적재, 질문 땐 DB만 조회</text>
 
   <rect class="con" x="0" y="168" width="815" height="76"/>
   <text class="d" x="14" y="199">③ LLM 분당 토큰 한도 (무료 플랜)</text>
