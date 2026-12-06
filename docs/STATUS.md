@@ -2,7 +2,7 @@
 
 > **작업 시작점.** 이 파일은 "지금"만 담고 **덮어쓴다**(80줄 상한). 끝난 일은 지우고 경위는 [log/](log/README.md)로 보낸다.
 > PM이 관리한다. 작업자는 자기 담당 줄의 "상태"만 고치고, 새 일·우선순위 변경은 PM에게 말한다.
-> 마지막 갱신: 2026-12-06 · [log/055](log/055.md) · [D24](decisions/D24.md)
+> 마지막 갱신: 2026-12-06 · [log/056](log/056.md) · [D24](decisions/D24.md) · [D25](decisions/D25.md)
 
 ## 현재 단계
 
@@ -21,7 +21,8 @@
 | T12 | LLM 후보 비교(D23): 업체 키 발급 → 평가 세트를 `LLM_PROVIDER=nvidia·gemini·openrouter`로 실행 → Groq 기준과 채점표 비교 → 교체·추가를 새 Q로. 코드 준비는 끝(log/040) | 사람(키·실행) · AI(비교 정리) | 대기 (T11 기준 실행 후) | - | [D23](decisions/D23.md), [평가 세트](../experiments/eval/README.md#다른-llm-업체로-돌리기-d23) |
 | T13 | 정책 DB(D18): 적재 3,999건, 서버가 DB를 읽음(log/047, `SUPABASE_URL`·`SUPABASE_PUBLISHABLE_KEY`가 있을 때). 남은 것: GitHub Secrets·`SYNC_POLICIES_ENABLED`로 매일 갱신 켜기(PM), 온통청년 이용약관 저장 허용 확인(PM) | PM | 진행 중 | - | [D18](decisions/D18.md) |
 | T14 | KSCI 2쪽 논문: 아키텍처와 제약 저울질 중심. 그림 3종 인쇄 규격 맞춤 완료([figures](paper/figures/README.md), log/054). 본문 초안 완료·Codex P0~P2 반영·양식에 넣어 2쪽 확인([draft](paper/draft.md), log/055). P2 반영본도 한글에서 2쪽 확인(PM). 저자 정보는 양식 확인본에 넣음. 남은 것: D24 구현 후 본문·그림·평가를 새 구조에 맞춰 고치기(D24 H), 일일 갱신을 켠 것으로 쓴 호출 한도 문단은 T13을 실제로 켜야 맞음 | PM · AI(초안) | 진행 중 | - | log/055 |
-| T15 | 대화형 추천([D24](decisions/D24.md)): 조건 입력란 없애기, 질문에서 조건 뽑기, 추천·비추천 표시, 결과 뒤 추가 정보 묻기, 민감 정보 안내. 구현 계획 승인 대기 | PM(승인) · AI(구현) | 대기 | - | [D24](decisions/D24.md) |
+| T15 | 대화형 추천([D24](decisions/D24.md)): 조건 입력란 없애기, 질문에서 조건 뽑기, 추천·비추천 표시, 결과 뒤 추가 정보 묻기, 민감 정보 안내. 구현 계획 승인(2026-12-06), 브랜치 `claude/t15-conversational`. 구현·테스트 끝, 남은 것: 화면 확인, 평가 세트 다시 돌리기, 앞 턴 분류(`previous`) 요청 항목 PM 확인 | PM(승인) · AI(구현) | 검토 대기 | - | [D24](decisions/D24.md), [log/056](log/056.md) |
+| T16 | 유사 검색([D25](decisions/D25.md)): `pg_trgm`으로 LLM이 뽑은 단어와 정책 이름·설명의 유사도 순위, 평가 세트로 지금 방식과 비교해 나을 때만 켜기 | AI | 대기 (T15 뒤) | - | [D25](decisions/D25.md), [D22](decisions/D22.md) |
 
 상태 값: `대기` · `진행 중` · `막힘(이유)` · `검토 중` — 끝나면 줄을 지우고 `log/`에 남긴다.
 
