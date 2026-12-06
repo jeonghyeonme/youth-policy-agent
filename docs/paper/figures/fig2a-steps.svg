@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 815 555" width="81.5mm" height="55.5mm" font-family="Malgun Gothic, sans-serif">
+  <!-- 논문 그림 2(a) (단 폭 81.5 x 55.5 mm). 1 단위 = 0.1 mm. 8pt = 28.2, 9pt = 31.8 단위.
+       서버 단계 흐름. 각 단계의 제약 → 대응은 그림 2(b)에 같은 번호로 둔다. 코드 근거는 README.md -->
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#000"/>
+    </marker>
+    <style>
+      .t{font-size:31.8px;font-weight:700;fill:#000}
+      .d{font-size:28.2px;fill:#000}
+      .b{font-size:28.2px;font-weight:700;fill:#000}
+      .m{font-size:25px;fill:#333}
+      .step{fill:#fff;stroke:#000;stroke-width:3}
+      .ln{stroke:#000;stroke-width:2.5;fill:none}
+      .dash{stroke:#000;stroke-width:2.5;fill:none;stroke-dasharray:10 7}
+    </style>
+  </defs>
+
+  <!-- 브라우저 -->
+  <text x="60" y="30"><tspan class="b">브라우저</tspan><tspan class="d"> (대화는 sessionStorage에만)</tspan></text>
+  <path class="ln" d="M430,42 V80" marker-end="url(#ar)"/>
+  <text class="m" x="450" y="70">서버 · 함수 최대 60초</text>
+
+  <!-- 서버 경계(점선) -->
+  <rect x="50" y="82" width="755" height="470" fill="none" stroke="#000" stroke-width="2" stroke-dasharray="6 6"/>
+
+  <!-- 행: y 시작 92, 높이 80, 간격 10 -->
+  <rect class="step" x="64" y="92" width="727" height="80"/>
+  <text class="t" x="80" y="125">① 질문 이해 · LLM</text>
+  <text class="d" x="80" y="160">질문 → 분야·키워드 (코드표 안의 값만)</text>
+
+  <rect class="step" x="64" y="182" width="727" height="80"/>
+  <text class="t" x="80" y="215">② 정책 찾기 · DB</text>
+  <text class="d" x="80" y="250">시군구·분야로 조회, 5건 미만이면 넓힘</text>
+
+  <rect class="step" x="64" y="272" width="727" height="80"/>
+  <text class="t" x="80" y="305">③ 필터·순위 · 코드</text>
+  <text class="d" x="80" y="340">지역·나이·취업·마감 필터, 상위 5건</text>
+
+  <rect class="step" x="64" y="362" width="727" height="80"/>
+  <text class="t" x="80" y="395">④ 자격 판정 · 코드 + LLM</text>
+  <text class="d" x="80" y="430">정형 조건은 코드, 서술형 조건은 LLM</text>
+
+  <rect class="step" x="64" y="452" width="727" height="80"/>
+  <text class="t" x="80" y="485">⑤ 판정 카드 → 브라우저</text>
+  <text class="d" x="80" y="520">가능 / 확인 필요 / 해당 안 됨 + 근거</text>
+
+  <!-- 단계 사이 화살표 -->
+  <path class="ln" d="M430,172 V180" marker-end="url(#ar)"/>
+  <path class="ln" d="M430,262 V270" marker-end="url(#ar)"/>
+  <path class="ln" d="M430,352 V360" marker-end="url(#ar)"/>
+  <path class="ln" d="M430,442 V450" marker-end="url(#ar)"/>
+
+  <!-- 재판정 루프: ⑤ → ④ (확인 응답 후 그 정책만) -->
+  <path class="dash" d="M62,505 H36 V400 H60" marker-end="url(#ar)"/>
+  <text class="m" transform="translate(27,452) rotate(-90)" text-anchor="middle">재판정</text>
+</svg>
