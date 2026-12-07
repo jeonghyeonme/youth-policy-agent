@@ -60,3 +60,43 @@ export const dbPolicies =
     cache.set(key, page);
     return page;
   };
+
+/** 유사 검색 요청(D25). LLM이 뽑은 단어와 시군구 코드뿐이다. 질문 원문은 넣지 않는다 */
+export type SimilarQuery = { terms: readonly string[]; zipCd: string };
+
+/** 유사 검색으로 더 가져올 최대 수. 판정에는 여전히 순위 상위 몇 건만 간다 */
+export const SIMILAR_ROWS = 20;
+
+export const buildSimilarRequest = (db: Pick<Db, "url">, q: SimilarQuery): { url: string; body: string } => ({
+  url: `${db.url.replace(/\/$/, "")}/rest/v1/rpc/similar_policies`,
+  body: JSON.stringify({ terms: q.terms, zip: q.zipCd, max_rows: SIMILAR_ROWS }),
+});
+
+const similarCache = createTtlCache<PolicyPage>(10 * 60_000);
+
+/** 정책 DB의 similar_policies 함수(마이그레이션 20261206150000)를 부른다. 실패하면 DbError */
+export const dbSimilar =
+  (db: Db, fetchImpl: typeof fetch = fetch) =>
+  async (q: SimilarQuery): Promise<PolicyPage> => {
+    const key = JSON.stringify([q.zipCd, [...q.terms].sort()]);
+    const hit = similarCache.get(key);
+    if (hit) return hit;
+    const { url, body } = buildSimilarRequest(db, q);
+    let res: Response;
+    try {
+      res = await fetchImpl(url, {
+        method: "POST",
+        headers: { apikey: db.key, "Content-Type": "application/json", ...(db.key.startsWith("sb_") ? {} : { Authorization: `Bearer ${db.key}` }) },
+        body,
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (e) {
+      throw new DbError(e instanceof Error && e.name === "TimeoutError" ? "유사 검색 시간 초과" : "유사 검색 연결 실패");
+    }
+    if (!res.ok) throw new DbError(`유사 검색 HTTP ${res.status}`);
+    const rows = (await res.json().catch(() => null)) as PolicyRow[] | null;
+    if (!Array.isArray(rows)) throw new DbError("유사 검색 응답 형식이 예상과 다르다");
+    const page = { total: rows.length, policies: rows.map(fromRow) };
+    similarCache.set(key, page);
+    return page;
+  };

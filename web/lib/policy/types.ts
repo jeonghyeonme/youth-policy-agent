@@ -48,12 +48,12 @@ export type Policy = {
 
 export const isClosedCode = (code: string): boolean => code === CLOSED;
 
-/** 사용자 조건. 선택지로만 받는다(D10). 모르는 값은 undefined. */
+/** 사용자 조건(코드 값). 모르는 값은 undefined다. 모르는 조건으로는 거르거나 비추천하지 않는다(D24). */
 export type Profile = {
-  age: number;
-  /** 시군구 5자리 코드(API에 보내는 값) 또는 시도 앞자리. 대상 지역 코드의 앞부분과 비교한다. */
-  region: string;
-  job: string;
+  age?: number;
+  /** 시군구 5자리 코드(API에 보내는 값) 또는 시도 앞자리. 대상 지역 코드의 앞부분과 비교한다. 없으면 전국 정책만 */
+  region?: string;
+  job?: string;
   school?: string;
   marital?: string;
   /** 사용자가 해당한다고 답한 특화 요건(여성, 수급자 등). 묻지 않았으면 undefined */

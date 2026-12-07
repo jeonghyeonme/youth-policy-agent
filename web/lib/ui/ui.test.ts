@@ -1,13 +1,14 @@
-// 화면 쪽 순수 로직: 선택지가 서버 검증을 통과하는지, 대화 저장, api/chat 호출 결과. 실제 API를 부르지 않는다.
+// 화면 쪽 순수 로직: 선택지가 서버 검증을 통과하는지, 대화 저장, api/chat 호출 결과, 다시 판정 요청. 실제 API를 부르지 않는다.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseChatRequest } from "../chat/validate.ts";
 import { parseResponse } from "../sources/youthcenter.ts";
 import { readSample } from "../test/fixtures.ts";
 import { AGES, HOUSEHOLDS, HOUSINGS, INCOMES, JOBS, MARITAL, REGIONS, SCHOOLS } from "./options.ts";
+import type { Card, ChatResponse } from "../chat/types.ts";
 import { stagesAt } from "./progress.ts";
-import { sendChat } from "./send.ts";
-import { EMPTY, KEY, load, parseSaved, save } from "./session.ts";
+import { followUpRequest, sendChat } from "./send.ts";
+import { addTurn, EMPTY, KEY, load, parseSaved, save } from "./session.ts";
 import type { Saved } from "./session.ts";
 
 test("화면의 모든 선택지 값은 api/chat 요청 검증을 통과한다 (D10, D14)", () => {
@@ -37,6 +38,7 @@ test("지역 선택지의 코드는 온통청년 응답에 실제로 나오는 �
 
 const SAVED: Saved = {
   profile: { age: 26, sggCode: "11110", job: "0013003" },
+  previous: { major: "일자리", minor: null, keyword: "보조금" },
   turns: [{ question: "지원금 있어요?", result: { ok: false, message: "잠시 후 다시" } }],
 };
 
@@ -51,6 +53,9 @@ test("대화는 sessionStorage에 저장했다가 그대로 읽는다", () => {
 test("저장값이 깨졌거나 저장소가 막혀 있으면 빈 대화로 시작하고 오류를 내지 않는다", () => {
   assert.deepEqual(parseSaved("{not json"), EMPTY);
   assert.deepEqual(parseSaved(JSON.stringify({ profile: { age: "26" }, turns: [{ question: 1 }] })), EMPTY);
+  // D24 전 형식(응답에 conditions 없음)의 성공 턴은 화면이 그리지 못해 버린다. 조건은 형식이 맞으면 남긴다
+  const old = { profile: { age: 26, sggCode: "11110", job: "0013003" }, turns: [{ question: "q", result: { ok: true, data: { cards: [] } } }] };
+  assert.deepEqual(parseSaved(JSON.stringify(old)), { profile: old.profile, previous: null, turns: [] });
   const blocked = {
     getItem: () => {
       throw new Error("SecurityError");
@@ -94,11 +99,48 @@ test("답이 너무 늦으면 기다리지 않고 시간 초과 안내를 보여
   assert.ok(!r.ok && /오래 걸려/.test(r.message));
 });
 
+const card = (id: string, verdict: Card["verdict"], askUser: string | null = null): Card => ({
+  id, name: id, operator: "", support: "", recommend: verdict === "가능", verdict, reason: "", askUser, applyEnd: null, url: "", needs: [],
+});
+const DATA: ChatResponse = {
+  status: "ok",
+  query: { major: "일자리", minor: null, keyword: "보조금", terms: ["지원금"] },
+  profile: { age: 27, sggCode: "11620" },
+  conditions: ["27세", "서울 관악구"],
+  askMore: [],
+  sensitive: [],
+  regionScope: "local",
+  matched: 3,
+  cards: [card("R1", "가능"), card("R2", "확인 필요", "여성인가요?"), card("R3", "확인 필요", "농업인인가요?"), card("R4", "불가")],
+  more: 0,
+  others: [],
+};
+
+test("D24 한 턴이 성공하면 서버가 돌려준 조건·분류로 바꾸고, 실패하면 앞 조건을 그대로 둔다", () => {
+  const ok = addTurn(EMPTY, { question: "q", result: { ok: true, data: DATA } });
+  assert.deepEqual(ok.profile, DATA.profile);
+  assert.deepEqual(ok.previous, { major: "일자리", minor: null, keyword: "보조금" });
+  const failed = addTurn(ok, { question: "q2", result: { ok: false, message: "x" } });
+  assert.deepEqual([failed.profile, failed.previous, failed.turns.length], [ok.profile, ok.previous, 2]);
+});
+
+test("D24 다시 판정 요청: '추가 확인 필요' 카드만 보내고, 고른 답만 넣고, 서버 검증을 통과한다", () => {
+  const req = followUpRequest("q", DATA, DATA.profile, { R2: "예", R1: "아니오" }, "  혼자 살아요 ");
+  assert.ok(req);
+  assert.deepEqual(req.followUp, {
+    query: { major: "일자리", minor: null, keyword: "보조금" },
+    policyIds: ["R2", "R3"],
+    answers: [{ policyId: "R2", question: "여성인가요?", answer: "예" }],
+    extra: "혼자 살아요",
+  });
+  assert.doesNotThrow(() => parseChatRequest(req));
+  assert.equal(followUpRequest("q", DATA, DATA.profile, {}, " "), null, "답도 추가 정보도 없으면 보내지 않는다");
+  assert.equal(followUpRequest("q", { ...DATA, cards: [card("R1", "가능")] }, {}, {}, "정보"), null, "다시 판정할 카드가 없으면 보내지 않는다");
+});
+
 test("기다리는 동안 단계는 시간 순서대로 하나씩 넘어가고, 마지막 단계에서 멈춘다", () => {
-  const nowLabel = (ms: number, kind: "ask" | "rejudge") => stagesAt(ms, kind).find((s) => s.state === "now")?.label;
-  assert.equal(nowLabel(0, "ask"), "질문 이해하기");
-  assert.deepEqual(stagesAt(0, "ask").map((s) => s.state), ["now", "next", "next"]);
-  assert.equal(nowLabel(3_500, "ask"), "정책 찾기");
-  assert.deepEqual(stagesAt(60_000, "ask").map((s) => s.state), ["done", "done", "now"]);
-  assert.deepEqual(stagesAt(30_000, "rejudge").map((s) => s.state), ["now"]);
+  const states = (ms: number) => stagesAt(ms).map((s) => s.state);
+  assert.deepEqual(states(0), ["now", "next", "next"]);
+  assert.equal(stagesAt(3_500).find((s) => s.state === "now")?.label, "정책 찾기");
+  assert.deepEqual(states(60_000), ["done", "done", "now"]);
 });

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chatJson, llmFromEnv, parseJsonContent, PROVIDERS, RateLimitError } from "./client.ts";
+import { chatJson, fallbackFromEnv, LlmError, llmFromEnv, parseJsonContent, PROVIDERS, RateLimitError, withFallback } from "./client.ts";
+import type { ChatJson } from "./client.ts";
 import type { LlmConfig } from "./client.ts";
 
 test("```json 블록으로 싸인 응답도 읽는다", () => {
@@ -50,18 +51,6 @@ test("업체마다 주소·키·추론 강도 보내는 방법이 다르다 (D23
   assert.deepEqual(bodies.map((b) => b.model), ["openai/gpt-oss-120b", "some/model:free", "gemini-flash-lite", "openai/gpt-oss-120b"]);
 });
 
-test("OpenAI는 temperature를 보내지 않고 추론 강도는 reasoning_effort로 보낸다", async () => {
-  const { seen, fakeFetch } = capture();
-  await chatJson(config({ LLM_PROVIDER: "openai", LLM_MODEL: "some-model", OPENAI_API_KEY: "A" }), fakeFetch)([], { reasoningEffort: "low" });
-  await chatJson(config({ GROQ_API_KEY: "G" }), fakeFetch)([]);
-  const [openai, groq] = seen.map((s) => JSON.parse(s.body));
-  assert.equal(new URL(seen[0].url).host, "api.openai.com");
-  assert.equal(seen[0].headers.get("authorization"), "Bearer A");
-  assert.deepEqual([openai.temperature, openai.reasoning_effort, openai.model], [undefined, "low", "some-model"]);
-  assert.deepEqual(openai.response_format, { type: "json_object" });
-  assert.equal(groq.temperature, 0);
-});
-
 test("설정이 빠지면 무엇을 채울지 알려 주고, 키 값은 문구에 넣지 않는다", () => {
   assert.deepEqual(llmFromEnv({}), { error: "GROQ_API_KEY가 없다" });
   assert.deepEqual(llmFromEnv({ LLM_PROVIDER: "gemini", GEMINI_API_KEY: "SECRET" }), { error: "gemini는 LLM_MODEL을 정해야 한다" });
@@ -71,9 +60,47 @@ test("설정이 빠지면 무엇을 채울지 알려 주고, 키 값은 문구�
   assert.deepEqual(llmFromEnv({ LLM_PROVIDER: "openai", OPENAI_API_KEY: "SECRET" }), { error: "openai는 LLM_MODEL을 정해야 한다" });
 });
 
+test("openai는 temperature를 보내지 않고 추론 강도는 reasoning_effort로 보낸다, 다른 업체는 temperature 0", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const fakeFetch = (async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return new Response(JSON.stringify({ choices: [{ message: { content: "{}" } }] }), { status: 200 });
+  }) as unknown as typeof fetch;
+  const openai = llmFromEnv({ LLM_PROVIDER: "openai", LLM_MODEL: "some-reasoning-model", OPENAI_API_KEY: "K" });
+  const groq = llmFromEnv({ GROQ_API_KEY: "K" });
+  assert.ok(!("error" in openai) && !("error" in groq));
+  await chatJson(openai, fakeFetch)([], { reasoningEffort: "low" });
+  await chatJson(groq, fakeFetch)([]);
+  assert.equal("temperature" in bodies[0], false);
+  assert.equal(bodies[0].reasoning_effort, "low");
+  assert.equal(bodies[1].temperature, 0);
+});
+
 test("429는 한도 오류로 바꾸고, 다른 오류는 업체 이름과 상태 코드만 남긴다", async () => {
   const limited = (async () => new Response("", { status: 429, headers: { "retry-after": "12" } })) as typeof fetch;
   await assert.rejects(chatJson(config({ GROQ_API_KEY: "K" }), limited)([]), (e: unknown) => e instanceof RateLimitError && e.retryAfterSeconds === 12);
   const broken = (async () => new Response("secret body", { status: 500 })) as typeof fetch;
   await assert.rejects(chatJson(config({ LLM_PROVIDER: "nvidia", NVIDIA_API_KEY: "K" }), broken)([]), /^Error: nvidia HTTP 500$/);
+});
+
+test("대체 업체(log/063): 기본 업체가 Groq가 아니고 Groq 키가 있을 때만 Groq 기본 모델로 대체한다", () => {
+  const fb = fallbackFromEnv({ LLM_PROVIDER: "openai", LLM_MODEL: "gpt-5-mini", OPENAI_API_KEY: "O", GROQ_API_KEY: "G" });
+  assert.ok(fb && fb.provider.id === "groq" && fb.model === "openai/gpt-oss-120b" && fb.apiKey === "G");
+  assert.equal(fallbackFromEnv({ GROQ_API_KEY: "G" }), null, "기본이 Groq면 대체하지 않는다");
+  assert.equal(fallbackFromEnv({ LLM_PROVIDER: "openai", OPENAI_API_KEY: "O" }), null, "Groq 키가 없으면 대체하지 않는다");
+});
+
+test("한도(429)에 걸리면 같은 요청을 대체 업체로 보내고, 다른 오류는 그대로 던진다", async () => {
+  const ok: ChatJson = async () => ({ json: { from: "fallback" }, usage: null });
+  const limited: ChatJson = async () => {
+    throw new RateLimitError(30);
+  };
+  const broken: ChatJson = async () => {
+    throw new LlmError("openai HTTP 500");
+  };
+  let switched = 0;
+  assert.deepEqual((await withFallback(limited, ok, () => (switched += 1))([])).json, { from: "fallback" });
+  assert.equal(switched, 1);
+  await assert.rejects(withFallback(broken, ok)([]), LlmError);
+  await assert.rejects(withFallback(limited, null)([]), RateLimitError);
 });

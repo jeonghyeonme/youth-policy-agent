@@ -33,17 +33,17 @@ export type Provider = {
   keyEnv: string;
   /** 추론 강도를 보내는 방법. OpenRouter만 reasoning.effort 객체를 쓴다 */
   reasoning: "reasoning_effort" | "reasoning_object";
-  /** false면 temperature를 보내지 않는다. OpenAI 추론 모델(GPT-5 계열)은 기본값 외 temperature를 400으로 거절한다고 보고된다(포럼, 공식 문서 미확인) */
-  temperature: boolean;
+  /** false면 temperature를 보내지 않는다. OpenAI 추론 모델은 기본값(1) 말고는 받지 않는다(문서 기준, 실측 전) */
+  temperature?: false;
 };
 
 /** 엔드포인트는 각 업체 문서(2026-12-03 확인). JSON 모드는 Groq만 실측했다(나머지는 parseJsonContent가 코드 블록도 읽는다). */
 export const PROVIDERS: Readonly<Record<ProviderId, Provider>> = {
-  groq: { id: "groq", url: "https://api.groq.com/openai/v1/chat/completions", defaultModel: "openai/gpt-oss-120b", keyEnv: "GROQ_API_KEY", reasoning: "reasoning_effort", temperature: true },
-  gemini: { id: "gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", defaultModel: null, keyEnv: "GEMINI_API_KEY", reasoning: "reasoning_effort", temperature: true },
-  openrouter: { id: "openrouter", url: "https://openrouter.ai/api/v1/chat/completions", defaultModel: null, keyEnv: "OPENROUTER_API_KEY", reasoning: "reasoning_object", temperature: true },
-  nvidia: { id: "nvidia", url: "https://integrate.api.nvidia.com/v1/chat/completions", defaultModel: "openai/gpt-oss-120b", keyEnv: "NVIDIA_API_KEY", reasoning: "reasoning_effort", temperature: true },
-  // 유료. 모델은 LLM_MODEL로 정한다(2026-12-07 PM 지시로 D23 비교 후보에 추가, log/057)
+  groq: { id: "groq", url: "https://api.groq.com/openai/v1/chat/completions", defaultModel: "openai/gpt-oss-120b", keyEnv: "GROQ_API_KEY", reasoning: "reasoning_effort" },
+  gemini: { id: "gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", defaultModel: null, keyEnv: "GEMINI_API_KEY", reasoning: "reasoning_effort" },
+  openrouter: { id: "openrouter", url: "https://openrouter.ai/api/v1/chat/completions", defaultModel: null, keyEnv: "OPENROUTER_API_KEY", reasoning: "reasoning_object" },
+  nvidia: { id: "nvidia", url: "https://integrate.api.nvidia.com/v1/chat/completions", defaultModel: "openai/gpt-oss-120b", keyEnv: "NVIDIA_API_KEY", reasoning: "reasoning_effort" },
+  /** 유료. 평가 비교 전용(2026-12-08 PM 승인, log/059). 이해 단계가 reasoning_effort를 보내므로 추론 모델만 쓴다 */
   openai: { id: "openai", url: "https://api.openai.com/v1/chat/completions", defaultModel: null, keyEnv: "OPENAI_API_KEY", reasoning: "reasoning_effort", temperature: false },
 };
 
@@ -83,7 +83,7 @@ export const chatJson =
         body: JSON.stringify({
           model,
           messages,
-          ...(provider.temperature && { temperature: 0 }),
+          ...(provider.temperature !== false && { temperature: 0 }),
           response_format: { type: "json_object" },
           ...(effort && (provider.reasoning === "reasoning_object" ? { reasoning: { effort } } : { reasoning_effort: effort })),
         }),
@@ -108,4 +108,27 @@ export const chatJson =
       throw new LlmError(`${provider.id} 응답이 JSON이 아니다`);
     }
     return { json, usage: data?.usage ?? null };
+  };
+
+/**
+ * 대체 업체(log/063, PM 2026-12-08): 기본 업체가 Groq가 아니고 GROQ_API_KEY가 있으면 Groq 기본 모델(D5·D7)로 받는다.
+ * LLM_MODEL은 기본 업체 것이라 쓰지 않는다. 대체할 수 없으면 null.
+ */
+export const fallbackFromEnv = (env: Record<string, string | undefined>): LlmConfig | null => {
+  if ((env.LLM_PROVIDER || "groq") === "groq" || !env.GROQ_API_KEY) return null;
+  const config = llmFromEnv({ GROQ_API_KEY: env.GROQ_API_KEY });
+  return "error" in config ? null : config;
+};
+
+/** 한도(429: 분당·일당 한도, 크레딧 소진)에 걸리면 같은 요청을 대체 업체로 한 번 보낸다. 다른 오류는 그대로 던진다 */
+export const withFallback =
+  (primary: ChatJson, fallback: ChatJson | null, onFallback: () => void = () => {}): ChatJson =>
+  async (messages, options) => {
+    try {
+      return await primary(messages, options);
+    } catch (e) {
+      if (!fallback || !(e instanceof RateLimitError)) throw e;
+      onFallback();
+      return fallback(messages, options);
+    }
   };

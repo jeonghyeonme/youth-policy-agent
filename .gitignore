@@ -24,3 +24,6 @@ venv/
 .idea/
 .DS_Store
 Thumbs.db
+
+# 논문 양식 확인용 사본(저자 이메일이 들어 있다). 커밋하지 않는다
+docs/paper/_check/

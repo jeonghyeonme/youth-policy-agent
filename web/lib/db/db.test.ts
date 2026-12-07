@@ -75,7 +75,7 @@ test("예전 JWT 키는 Authorization에도 넣고, 실패하면 응답 본문 �
 });
 
 // 서버가 정책 DB를 읽는 쪽(log/047)
-import { buildQueryUrl, dbPolicies, DbError } from "./read.ts";
+import { buildQueryUrl, buildSimilarRequest, dbPolicies, DbError, dbSimilar, SIMILAR_ROWS } from "./read.ts";
 import { MAJOR, MAJOR_NAMES, MINOR, MINOR_MAJOR, MINOR_NAMES } from "../llm/vocab.ts";
 import { policySourceFromEnv } from "../sources/policies.ts";
 
@@ -137,4 +137,45 @@ test("정책 출처: DB 설정이 있으면 DB, 없으면 온통청년 API, 둘 
 
 test("중분류마다 속한 대분류가 있고, 그 대분류 목록에 든 값이다", () => {
   for (const m of MINOR) assert.ok(MINOR_MAJOR[m].length > 0 && MINOR_MAJOR[m].every((x) => (MAJOR as readonly string[]).includes(x)), m);
+});
+
+// 유사 검색(D25, T16)
+test("유사 검색 요청: LLM이 뽑은 단어와 시군구 코드만 보내고, 응답은 Policy로 바꾸며 같은 요청은 캐시에서 돌려준다", async () => {
+  const db = { url: "https://x.supabase.co/", key: "sb_publishable_test" };
+  const req = buildSimilarRequest(db, { terms: ["월세", "임차"], zipCd: "11440" });
+  assert.equal(req.url, "https://x.supabase.co/rest/v1/rpc/similar_policies");
+  assert.deepEqual(JSON.parse(req.body), { terms: ["월세", "임차"], zip: "11440", max_rows: SIMILAR_ROWS });
+  const calls: RequestInit[] = [];
+  const fake: typeof fetch = async (_url, init) => {
+    calls.push(init!);
+    return new Response(JSON.stringify([toRow(policies[0], AT)]), { status: 200 });
+  };
+  const similar = dbSimilar(db, fake);
+  const page = await similar({ terms: ["주거비"], zipCd: "11110" });
+  assert.deepEqual(page.policies, [policies[0]]);
+  await similar({ terms: ["주거비"], zipCd: "11110" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "POST");
+  const failing = dbSimilar(db, async () => new Response("secret body", { status: 404 }));
+  await assert.rejects(failing({ terms: ["없는단어"], zipCd: "11110" }), (e: Error) => e instanceof DbError && !e.message.includes("secret"));
+});
+
+test("유사 검색은 정책 DB이고 SIMILAR_SEARCH=on일 때만 켜진다", () => {
+  const db = { SUPABASE_URL: "https://x.supabase.co", SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test" };
+  const on = policySourceFromEnv({ ...db, SIMILAR_SEARCH: "on" });
+  const off = policySourceFromEnv(db);
+  const api = policySourceFromEnv({ YOUTHCENTER_API_KEY: "k", SIMILAR_SEARCH: "on" });
+  assert.ok("fetch" in on && on.similar);
+  assert.ok("fetch" in off && !off.similar);
+  assert.ok("fetch" in api && !api.similar);
+});
+
+test("유사 검색 마이그레이션: 정책 표를 바꾸지 않고, 읽기 함수 실행 권한만 공개 키에 준다", () => {
+  const sql = readFileSync(join(import.meta.dirname, "../../supabase/migrations/20261206150000_policies_similar.sql"), "utf8");
+  const code = sql.replace(/--.*$/gm, "");
+  assert.match(code, /security invoker/);
+  assert.match(code, /set search_path = ''/);
+  assert.match(code, /revoke execute on function public\.similar_policies\(text\[\], text, integer\) from public/);
+  assert.doesNotMatch(code, /\b(insert|update|delete|truncate|alter table|drop)\b/i);
+  assert.doesNotMatch(code, /grant\s+(?!execute)/i);
 });

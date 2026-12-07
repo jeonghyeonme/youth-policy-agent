@@ -5,11 +5,21 @@ import type { ChatRequest } from "../chat/types.ts";
 import type { Major, Minor } from "../llm/vocab.ts";
 import type { Verdict } from "../policy/types.ts";
 
+/**
+ * 조건을 주는 방식(log/058). full: 조건을 다 채워 보낸다(D24 전 방식). text: 저장된 조건 없이 질문 글에만 조건이 있다(D24 실제 사용).
+ * partial: 일부만 저장돼 있고 나머지는 글에 있다. 예전 질문(E01~E10)은 full이다.
+ */
+export type ConditionMode = "full" | "text" | "partial";
+
 export type EvalCase = {
   id: string;
   question: string;
   profile: ChatRequest["profile"];
+  /** 없으면 full */
+  mode?: ConditionMode;
   expect: {
+    /** 조건 뽑기: 질문 글에 든 조건(코드 값). 있으면 응답 조건과 비교해 채점한다 */
+    profile?: ChatRequest["profile"];
     /** 이해: 맞다고 볼 대분류 */
     major: readonly Major[];
     /** 이해: 맞다고 볼 중분류. 없으면 채점하지 않는다 */
@@ -217,6 +227,74 @@ export const CASES: readonly EvalCase[] = [
         "울산 동구 청년의 날": "불가",
         "청년정책조정위원회 전문위원회": "확인 필요",
       },
+    },
+  },
+  // E11~E15(log/058): E01·E02·E06·E07·E09를 저장된 조건 없이 질문 글에만 조건을 넣은 버전. 찾기 정답은 원래 질문과 같다.
+  // 판정 정답은 조건이 달라 원래 것을 쓸 수 없어 비워 둔다(라벨 전). 조건 뽑기 정답은 글에 분명히 있는 것만 적었다(초안).
+  {
+    id: "E11",
+    mode: "text",
+    question: "서울 종로구 사는 26살이고 대학 졸업했는데 아직 취업 못 했어요. 받을 수 있는 지원금 있어요?",
+    profile: {},
+    expect: {
+      profile: { age: 26, sggCode: SEOUL_JONGNO, job: UNEMPLOYED, school: COLLEGE_GRAD },
+      major: ["일자리"],
+      minor: ["취업", null],
+      relevant: ["취업날개", "게임사 프로젝트 현장교육", "청년일자리도약장려금", "돌봄보조 인력"],
+      verdicts: {},
+    },
+  },
+  {
+    id: "E12",
+    mode: "text",
+    question: "종로구에서 첫 직장 다니면서 혼자 자취를 시작해요. 27살이고 연봉 3천인데 월세 지원 받을 수 있나요?",
+    profile: {},
+    expect: {
+      profile: { age: 27, sggCode: SEOUL_JONGNO, job: EMPLOYED, householdSize: 1 },
+      major: ["주거"],
+      minor: ["전월세 및 주거급여 지원", "주택 및 거주지", null],
+      relevant: ["청년 월세 지원", "청년주거 씨앗펀드", "전월세 안심계약"],
+      verdicts: {},
+    },
+  },
+  {
+    // 서울 밖 지역은 뽑지 않는다(지역 표가 서울 25개 구뿐, regions.ts). 그래서 전국 정책만 찾는다
+    id: "E13",
+    mode: "text",
+    question: "부산 해운대 사는 25살 취준생이에요. 자격증 학원을 다니려는데 학원비 지원해 주는 게 있나요?",
+    profile: {},
+    expect: {
+      profile: { age: 25, job: UNEMPLOYED },
+      major: ["교육", "일자리"],
+      minor: ["교육비지원", "미래역량강화", "취업", null],
+      relevant: ["국가기술자격 응시료"],
+      verdicts: {},
+    },
+  },
+  {
+    id: "E14",
+    mode: "text",
+    question: "24살 대학생인데 요즘 많이 우울해서 심리 상담을 받아 보고 싶어요. 청년 지원이 있나요?",
+    profile: {},
+    expect: {
+      profile: { age: 24, school: IN_COLLEGE },
+      major: ["복지문화"],
+      minor: ["건강"],
+      relevant: ["26년 정신건강 심리상담 바우처"],
+      verdicts: {},
+    },
+  },
+  {
+    id: "E15",
+    mode: "text",
+    question: "지방에서 서울로 대학을 온 20살 신입생이에요. 싸게 지낼 수 있는 기숙사 같은 데 있나요?",
+    profile: {},
+    expect: {
+      profile: { age: 20, school: IN_COLLEGE },
+      major: ["주거"],
+      minor: ["기숙사", "주택 및 거주지", null],
+      relevant: ["대학생 연합생활관", "기숙사형 청년주택"],
+      verdicts: {},
     },
   },
 ];

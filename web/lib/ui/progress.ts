@@ -3,18 +3,14 @@
 
 export type Stage = { label: string; state: "done" | "now" | "next" };
 
-/** 새 질문: 이해(LLM) → 찾기(DB) → 판정(LLM). startsAt은 그 단계가 시작된다고 보는 시각(밀리초) */
-const ASK = [
-  { label: "질문 이해하기", startsAt: 0 },
+/** 이해(LLM) → 찾기(DB) → 판정(LLM). startsAt은 그 단계가 시작된다고 보는 시각(밀리초, 가정) */
+const STEPS = [
+  { label: "질문과 조건 이해하기", startsAt: 0 },
   { label: "정책 찾기", startsAt: 3_000 },
   { label: "자격 판정하기", startsAt: 4_000 },
 ] as const;
 
-/** 확인 질문 답으로 다시 판정: 이해·찾기 없이 판정만 다시 한다(D21) */
-const REJUDGE = [{ label: "답한 내용으로 다시 판정하기", startsAt: 0 }] as const;
-
-export const stagesAt = (elapsedMs: number, kind: "ask" | "rejudge"): Stage[] => {
-  const steps = kind === "ask" ? ASK : REJUDGE;
-  const now = steps.findLastIndex((s) => elapsedMs >= s.startsAt);
-  return steps.map((s, i) => ({ label: s.label, state: i < now ? "done" : i === now ? "now" : "next" }));
+export const stagesAt = (elapsedMs: number): Stage[] => {
+  const now = STEPS.findLastIndex((s) => elapsedMs >= s.startsAt);
+  return STEPS.map((s, i) => ({ label: s.label, state: i < now ? "done" : i === now ? "now" : "next" }));
 };
