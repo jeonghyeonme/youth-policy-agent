@@ -2,7 +2,6 @@
 // D24: 조건은 입력란이 아니라 서버가 질문에서 뽑아 돌려준 값(코드)을 그대로 두었다가 다음 요청에 보낸다.
 import { parseProfile } from "../chat/validate.ts";
 import type { Answer, ChatResponse, PolicyClass, Profile } from "../chat/types.ts";
-import type { Redacted } from "./redact.ts";
 
 export type { Profile };
 /**
@@ -13,8 +12,6 @@ export type Turn = {
   question: string;
   answered?: { name: string; question: string; answer: Answer }[];
   extra?: string;
-  /** 보내기 전에 브라우저에서 가린 값의 종류(log/070). question은 가린 뒤의 문장이다 */
-  removed?: Redacted[];
   result: { ok: true; data: ChatResponse } | { ok: false; message: string };
 };
 /** profile: 지금까지 모은 조건. previous: 마지막 성공 턴의 분류(조건만 말한 다음 질문에 쓴다) */

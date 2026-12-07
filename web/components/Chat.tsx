@@ -8,7 +8,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Card, ChatResponse } from "@/lib/chat/types.ts";
 import { stagesAt } from "@/lib/ui/progress.ts";
-import { redact } from "@/lib/ui/redact.ts";
 import { sendChat } from "@/lib/ui/send.ts";
 import { addTurn, EMPTY, load, save } from "@/lib/ui/session.ts";
 import type { Saved } from "@/lib/ui/session.ts";
@@ -50,13 +49,11 @@ function ChatScreen({ initial }: { initial: Saved }) {
 
   /** 입력창 내용이나 자주 묻는 질문을 바로 보낸다 */
   const send = async (text: string) => {
-    const trimmed = text.trim();
-    if (pending !== null || trimmed.length === 0 || trimmed.length > MAX) return;
-    // 전화번호·금액·상세 주소 등은 서버·LLM에 닿기 전에 가린다. 화면·저장에도 가린 문장만 남긴다(log/070)
-    const { text: q, removed } = redact(trimmed);
+    const q = text.trim();
+    if (pending !== null || q.length === 0 || q.length > MAX) return;
     setPending(sentAt());
     const result = await sendChat({ question: q, profile: saved.profile, ...(saved.previous && { previous: saved.previous }) });
-    update(addTurn(saved, { question: q, ...(removed.length > 0 && { removed }), result }));
+    update(addTurn(saved, { question: q, result }));
     setQuestion("");
     setPending(null);
   };
@@ -140,7 +137,7 @@ function ChatScreen({ initial }: { initial: Saved }) {
                   <UserBubble turn={t} />
                   <Assistant>
                     {t.result.ok ? (
-                      <Reply data={t.result.data} reJudged={Boolean(t.answered || t.extra)} removed={t.removed ?? []} />
+                      <Reply data={t.result.data} reJudged={Boolean(t.answered || t.extra)} />
                     ) : (
                       <p className="rounded-2xl bg-orange-50 px-4 py-3 text-orange-900">{t.result.message}</p>
                     )}
@@ -239,18 +236,7 @@ function Composer({ value, onChange, onSubmit, canSend, rows, placeholder }: { v
 
 function UserBubble({ turn }: { turn: Saved["turns"][number] }) {
   const cls = "max-w-[80%] self-end rounded-[20px] bg-zinc-100 px-[18px] py-3 leading-relaxed";
-  if (!turn.answered && !turn.extra)
-    return (
-      <>
-        <p className={cls}>{turn.question}</p>
-        {turn.removed && turn.removed.length > 0 && (
-          <p className="-mt-5 flex items-center gap-1.5 self-end text-[13px] text-zinc-500">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
-            보내기 전에 지운 정보: {turn.removed.join("·")}. 서버와 AI에 전달되지 않았어요.
-          </p>
-        )}
-      </>
-    );
+  if (!turn.answered && !turn.extra) return <p className={cls}>{turn.question}</p>;
   return (
     <div className={cls}>
       <p>추가 정보를 알려 드렸어요</p>
@@ -279,14 +265,14 @@ function Assistant({ children }: { children: React.ReactNode }) {
 
 /** 답변 한 턴: 조건 안내 → 찾은 정책(판정 상위, 불가 제외) → 다른 정책(접힘, 판정 안 함) → 더 알려 주면 좋은 정보 */
 /** reJudged: 예전 "다시 판정" 턴(저장된 대화에 남아 있을 수 있다) */
-function Reply({ data, reJudged, removed }: { data: ChatResponse; reJudged: boolean; removed: string[] }) {
+function Reply({ data, reJudged }: { data: ChatResponse; reJudged: boolean }) {
   // 추천·비추천 구분 없이 한 목록(log/061). 해당 안 되는(불가) 정책만 뺀다. 예전에 저장된 대화에는 needs·others가 없다
   const shown = data.cards.filter((c) => c.verdict !== "불가");
   const others = data.others ?? [];
 
   return (
     <>
-      <Lead data={data} reJudged={reJudged} removed={removed} />
+      <Lead data={data} reJudged={reJudged} />
 
       {shown.length > 0 && (
         <Section dot="bg-teal-700" title={`찾은 정책 ${shown.length}건`}>
@@ -347,9 +333,7 @@ function Reply({ data, reJudged, removed }: { data: ChatResponse; reJudged: bool
 }
 
 /** 맨 앞 안내: 판정 불가면 솔직히 말하고, 아니면 읽은 조건과 "○○ 조건에 부합하는 정책들입니다"(D24 C·E·F) */
-function Lead({ data, reJudged, removed }: { data: ChatResponse; reJudged: boolean; removed: string[] }) {
-  // 브라우저에서 이미 가린 종류는 다시 알리지 않는다(서버의 "주소" = 가린 "상세 주소")
-  const sensitive = data.sensitive.filter((s) => !removed.includes(s) && !(s === "주소" && removed.includes("상세 주소")));
+function Lead({ data, reJudged }: { data: ChatResponse; reJudged: boolean }) {
   const lines: string[] = [];
   if (data.status === "cannot_judge") {
     lines.push(
@@ -382,9 +366,9 @@ function Lead({ data, reJudged, removed }: { data: ChatResponse; reJudged: boole
           사는 곳을 몰라 전국 대상 정책만 찾았어요. 사는 지역(시·도, 서울은 구까지)을 알려 주시면 지역 정책도 찾아 드려요.
         </Note>
       )}
-      {sensitive.length > 0 && (
+      {data.sensitive.length > 0 && (
         <Note icon={<><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>}>
-          {sensitive.join("·")} 정보는 민감한 정보라 검색에 이용하지 않았어요.
+          {data.sensitive.join("·")} 정보는 민감한 정보라 검색에 이용하지 않았어요.
         </Note>
       )}
     </div>
