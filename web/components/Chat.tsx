@@ -184,7 +184,7 @@ function Progress({ since }: { since: number }) {
           </li>
         ))}
       </ol>
-      <p className="text-zinc-500">{Math.floor(elapsed / 1000)}초 지났어요. 보통 10~20초 걸려요.</p>
+      <p className="text-zinc-500">{Math.floor(elapsed / 1000)}초 지났어요. 보통 20~30초 걸려요.</p>
     </div>
   );
 }
