@@ -170,7 +170,7 @@ test("요청 검증: 형식이 틀리면 400으로 돌려보낼 오류를 낸다
   assert.equal(ok.question, "질문");
   for (const bad of [
     { question: "", profile: { age: 26, sggCode: "11110", job: "0013003" } },
-    { question: "q", profile: { age: 26, sggCode: "11", job: "0013003" } },
+    { question: "q", profile: { age: 26, sggCode: "123", job: "0013003" } },
     { question: "q", profile: { age: 26.5, sggCode: "11110", job: "0013003" } },
     { question: "q", profile: { age: 26, sggCode: "11110", job: "9999999" } },
     { question: "q", profile: { age: 26, sggCode: "11110", job: "0013003", incomeBand: "1억" } },
@@ -318,6 +318,7 @@ test("D24 조건 뽑기: 목록 밖 값은 버리고, 서울 구는 코드로, �
   assert.deepEqual(u.profile, { age: 26, sggCode: "11440", job: "0013003", special: ["0014005"], householdSize: 1 });
   assert.deepEqual(u.sensitive, ["소득 금액"]);
   assert.deepEqual(parseUnderstanding({ major: "주거", age: 70, region: "부산 해운대구", household: 0 }).profile, {});
+  assert.deepEqual(parseUnderstanding({ major: "주거", region: "부산" }).profile, { sggCode: "26" }, "구를 몰라도 시·도는 받는다(log/067)");
 });
 
 test("D24 앞 턴 분류: 조건만 말한 질문은 앞 턴 분류로 다시 찾고, 앞 턴도 없으면 실패한다", () => {
@@ -341,7 +342,7 @@ test("D24 정보가 없으면: 빈 조건으로도 답하고, 지역을 모르�
   assert.ok(res.cards.some((c) => c.recommend && c.verdict === "가능"));
   for (const c of res.cards) assert.equal(c.recommend, c.verdict === "가능");
   assert.deepEqual(res.conditions, []);
-  assert.ok(res.askMore.includes("나이") && res.askMore.includes("사는 곳(서울 구)"));
+  assert.ok(res.askMore.includes("나이") && res.askMore.includes("사는 곳"));
   assert.ok(!res.askMore.some((a) => a.includes("소득")), "소득 금액은 묻지 않는다");
   assert.match(calls[1][1].content, /알려 준 정보 없음/);
 });

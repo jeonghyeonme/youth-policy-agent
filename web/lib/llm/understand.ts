@@ -4,7 +4,7 @@
 import type { Profile, Sensitive } from "../chat/types.ts";
 import { HOUSING, SENSITIVE } from "../chat/types.ts";
 import { codesOf } from "../policy/codes.ts";
-import { seoulGuCode, SEOUL_GU } from "../policy/regions.ts";
+import { regionCode, SEOUL_GU, SIDO } from "../policy/regions.ts";
 import type { ChatJson, Message } from "./client.ts";
 import { KEYWORD, MAJOR, MINOR, MINOR_MAJOR, pick } from "./vocab.ts";
 import type { Keyword, Major, Minor } from "./vocab.ts";
@@ -34,7 +34,7 @@ const SYSTEM = `너는 청년 정책 검색 도우미다. 사용자의 글을 �
 - terms: 정책 이름·설명에서 찾을 짧은 단어 2~5개(예: 월세, 지원금). 사용자의 개인 정보(나이, 지역, 소득, 이름, 주소 등)는 넣지 않는다.
 - 조건은 사용자가 분명히 말한 것만 쓰고, 말하지 않았으면 null이다. 추측하지 않는다.
   - age: 만 나이 정수
-  - region: 사는 서울의 구 이름 하나 — ${names(SEOUL_GU)}. 서울 밖이거나 구를 모르면 null
+  - region: 사는 곳. 서울이고 구를 말했으면 구 이름 하나 — ${names(SEOUL_GU)}. 그 밖에는 시·도 이름 하나 — ${SIDO.map((s) => s.name).join(", ")}(구·시·군을 말해도 시·도로 쓴다. 예: 부산 해운대구 → 부산, 수원 → 경기). 모르면 null
   - job: 다음 중 하나 — ${names(JOBS)}
   - school: 다음 중 하나 — ${names(SCHOOLS)}
   - marital: 다음 중 하나 — ${names(MARITAL)}
@@ -61,7 +61,7 @@ export const parseConditions = (json: unknown): Conditions => {
   const special = Array.isArray(o.special) ? [...new Set(o.special.map((s) => byName(SPECIAL, s)).filter((c): c is string => c !== undefined))] : [];
   const profile: Profile = {
     age: int(o.age, 15, 49),
-    sggCode: seoulGuCode(o.region) ?? undefined,
+    sggCode: regionCode(o.region) ?? undefined,
     job: byName(JOBS, o.job),
     school: byName(SCHOOLS, o.school),
     marital: byName(MARITAL, o.marital),

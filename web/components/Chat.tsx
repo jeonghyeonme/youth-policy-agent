@@ -363,7 +363,7 @@ function Lead({ data, reJudged }: { data: ChatResponse; reJudged: boolean }) {
       <p className="leading-relaxed">{lines.join(" ")}</p>
       {data.regionScope === "nationwide" && data.cards.length > 0 && (
         <Note icon={<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />}>
-          사는 곳을 몰라 전국 대상 정책만 찾았어요. 사는 구를 알려 주시면 지역 정책도 찾아 드려요.
+          사는 곳을 몰라 전국 대상 정책만 찾았어요. 사는 지역(시·도, 서울은 구까지)을 알려 주시면 지역 정책도 찾아 드려요.
         </Note>
       )}
       {data.sensitive.length > 0 && (

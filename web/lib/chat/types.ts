@@ -18,7 +18,7 @@ export type Sensitive = (typeof SENSITIVE)[number];
 export type Profile = {
   /** 15~49 */
   age?: number;
-  /** 시군구 5자리 법정동 코드. 없으면 전국 정책만 찾는다(D24) */
+  /** 서울 구는 시군구 5자리, 그 밖은 시·도 2자리(regions.ts SIDO, log/067). 없으면 전국 정책만 찾는다(D24) */
   sggCode?: string;
   /** 취업 상태 코드(코드정의서 0013xxx) */
   job?: string;

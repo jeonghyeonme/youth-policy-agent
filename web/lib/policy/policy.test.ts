@@ -6,6 +6,7 @@ import { readExperiment, readSample, SAMPLE_DAY } from "../test/fixtures.ts";
 import { codeCheck, codeVerdict, combine, needsInfo } from "./codeVerdict.ts";
 import { dedupe, passesFilter } from "./filter.ts";
 import { top } from "./rank.ts";
+import { inRegion, queryCode, regionCode, regionName, SIDO } from "./regions.ts";
 import type { Profile, Verdict } from "./types.ts";
 import { UNEMPLOYED } from "./types.ts";
 
@@ -124,4 +125,31 @@ test("더 확인할 조건 라벨(log/061): 정책에 나이·학력·취업 제
   assert.deepEqual(needsInfo(open, {}), [], "제한 없는 정책에는 라벨이 없다");
   const highSchoolOnly = parsePolicy({ schoolCd: "0049004", jobCd: "0013010", mrgSttsCd: "0055003", sbizCd: "0014010" });
   assert.deepEqual(needsInfo(highSchoolOnly, { school: "0049007" }), ["학력"], "대졸자에게 '고교 졸업' 요건은 공고 확인");
+});
+
+test("지역(log/067): 서울 구는 5자리, 그 밖은 시·도 2자리. 시·도만 알면 시·도 전체 정책만 남긴다", () => {
+  assert.equal(regionCode("마포구"), "11440");
+  assert.equal(regionCode("서울"), "11");
+  assert.equal(regionCode("부산"), "26");
+  assert.equal(regionCode("부산광역시"), "26");
+  assert.equal(regionCode("경기도"), "41");
+  assert.equal(regionCode("광주"), "29");
+  assert.equal(regionCode("해운대구"), null);
+  assert.equal(regionName("26"), "부산");
+  assert.equal(regionName("11440"), "서울 마포구");
+
+  const busan = SIDO.find((s) => s.code === "26")!.codes;
+  const policy = (regionCodes: string[]) => ({ regionCodes });
+  assert.ok(inRegion(policy([...busan]), "26"), "부산 전체 정책");
+  assert.ok(!inRegion(policy(["26350"]), "26"), "해운대구만 대상인 정책은 구를 모르면 뺀다");
+  assert.ok(!inRegion(policy(["11110"]), "26"));
+  // 인천은 옛 코드·새 코드가 섞여 시 전체 정책도 14곳 중 9곳만 가진다(DB 실측)
+  const incheonWide = ["28177", "28185", "28200", "28237", "28245", "28710", "28720", "28125", "28155"];
+  assert.ok(inRegion(policy(incheonWide), "28"));
+  assert.ok(inRegion(policy(["11440"]), "11440"), "서울 구는 그대로");
+
+  // 조회 코드는 그 시·도 목록 안에 있어야 하고, 서울 구 코드는 그대로 보낸다
+  for (const s of SIDO) assert.ok(s.codes.includes(queryCode(s.code)), s.name);
+  assert.equal(queryCode("28"), "28177");
+  assert.equal(queryCode("11440"), "11440");
 });

@@ -41,7 +41,7 @@ export const parseProfile = (value: unknown): Profile => {
       return v;
     }),
     sggCode: optional(p.sggCode, (v) => {
-      if (typeof v !== "string" || !/^\d{5}$/.test(v)) throw new BadRequest("시군구 코드는 5자리 숫자다");
+      if (typeof v !== "string" || !/^(\d{5}|\d{2})$/.test(v)) throw new BadRequest("지역 코드는 시군구 5자리 또는 시·도 2자리 숫자다");
       return v;
     }),
     job: optional(p.job, (v) => code(v, "0013", "취업 상태")),

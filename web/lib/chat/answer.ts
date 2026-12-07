@@ -14,7 +14,7 @@ import { codeCheck, merge, needsInfo } from "../policy/codeVerdict.ts";
 import type { Finding } from "../policy/codeVerdict.ts";
 import { CODE_NAMES } from "../policy/codes.ts";
 import { dedupe, passesFilter } from "../policy/filter.ts";
-import { NATIONWIDE_PROBE, regionName } from "../policy/regions.ts";
+import { NATIONWIDE_PROBE, queryCode, regionName } from "../policy/regions.ts";
 import { TOP_N, top, usefulTerms } from "../policy/rank.ts";
 import type { Policy, Profile as PolicyProfile } from "../policy/types.ts";
 import type { TtlCache } from "../sources/cache.ts";
@@ -56,9 +56,9 @@ export const mergeProfile = (before: Profile, found: Profile): Profile => {
 
 /**
  * 지역을 모르면 전국 정책만 찾는다(D24). 전국 정책은 모든 시군구 코드를 가지므로 종로구 코드로 조회하고 필터(isNationwide)로 남긴다.
- * 정책 DB·온통청년 요청 형식을 바꾸지 않아도 된다.
+ * 정책 DB·온통청년 요청 형식을 바꾸지 않아도 된다. 시·도만 알면 그 시·도의 첫 시군구 코드로 조회하고 필터로 시·도 전체 정책만 남긴다(log/067).
  */
-const zipOf = (p: Profile): string => p.sggCode ?? NATIONWIDE_PROBE[0];
+const zipOf = (p: Profile): string => (p.sggCode ? queryCode(p.sggCode) : NATIONWIDE_PROBE[0]);
 
 const NONE: PolicyPage = { total: 0, policies: [] };
 
@@ -135,7 +135,7 @@ export const describeConditions = (p: Profile): string[] =>
 export const missingInfo = (p: Profile): string[] =>
   [
     p.age === undefined && "나이",
-    !p.sggCode && "사는 곳(서울 구)",
+    !p.sggCode && "사는 곳",
     !p.job && "취업 상태",
     !p.school && "학력",
     !p.marital && "혼인 여부",

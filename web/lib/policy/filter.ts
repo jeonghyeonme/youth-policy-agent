@@ -1,11 +1,10 @@
 // D9 2단계: 서버 필터. 지역은 보통 API 요청(zipCd)이 이미 거르지만, 저장된 응답이나 시도 단위 확인에도 쓴다.
 // D24: 사용자가 말하지 않은 조건으로는 거르지 않는다. 지역을 모르면 전국 정책만 남긴다.
-import { isNationwide } from "./regions.ts";
+import { inRegion } from "./regions.ts";
 import type { Policy, Profile } from "./types.ts";
 import { ANY } from "./types.ts";
 
-export const inRegion = (p: Policy, region?: string): boolean =>
-  region === undefined ? isNationwide(p) : p.regionCodes.some((c) => c.startsWith(region));
+export { inRegion };
 
 export const ageFits = (p: Policy, age?: number): boolean => age === undefined || p.age === null || (p.age.min <= age && age <= p.age.max);
 
