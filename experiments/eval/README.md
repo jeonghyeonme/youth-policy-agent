@@ -27,6 +27,7 @@ node --env-file=../.env scripts/run-eval.ts --out ../experiments/eval/runs/2026-
 
 - 질문 하나에 온통청년 최대 2회, LLM 2회. 10개면 LLM 약 6만 토큰(실측 답변당 약 6,100토큰 × 10, 계산). 분당 한도에 걸리면 기다렸다 다시 부르므로 몇 분 걸린다.
 - 일부만: `scripts/run-eval.ts --out <파일> E01 E03`.
+- 판정 추론 강도 실험(log/056): `scripts/run-eval.ts --out <파일> --judge-effort low`. 판정 호출만 바꾼다(지금 서비스는 기본값 medium). 채점표에 "LLM 호출 평균: 이해 N초 · 판정 N초"가 나오니, 같은 날 옵션 없이 한 번 더 돌려 시간과 판정 일치를 나란히 본다.
 - 채점표는 실행 끝에 화면(stderr)에 나온다. 저장한 기록을 다시 채점: `node scripts/score-eval.ts ../experiments/eval/runs/<파일>.json`.
 - 실행 기록에는 가상 인물의 질문 번호와 공공 정책 이름·판정·토큰만 들어 있다. 키는 들어 있지 않다.
 

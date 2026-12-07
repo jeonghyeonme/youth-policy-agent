@@ -1,11 +1,12 @@
 "use client";
 // 채팅 화면(T9). 조건은 선택지로만 받고(D10), 대화는 이 브라우저의 sessionStorage에만 둔다(D11, D21).
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { ANSWERS } from "@/lib/chat/types.ts";
 import type { Answer, Card, ChatResponse } from "@/lib/chat/types.ts";
 import type { Verdict } from "@/lib/policy/types.ts";
 import { AGES, HOUSEHOLDS, HOUSINGS, INCOMES, JOBS, MARITAL, REGIONS, SCHOOLS } from "@/lib/ui/options.ts";
 import type { Option } from "@/lib/ui/options.ts";
+import { stagesAt } from "@/lib/ui/progress.ts";
 import { sendChat } from "@/lib/ui/send.ts";
 import { load, save } from "@/lib/ui/session.ts";
 import type { Profile, Saved, Turn } from "@/lib/ui/session.ts";
@@ -55,11 +56,16 @@ export default function Chat() {
   return inBrowser ? <ChatScreen initial={load(storage())} /> : <div className="flex-1" />;
 }
 
+type Waiting = { kind: "ask" | "rejudge"; since: number };
+/** 이벤트 처리 중에만 부른다(렌더 중 Date.now 금지 규칙) */
+const startWaiting = (kind: Waiting["kind"]): Waiting => ({ kind, since: Date.now() });
+
 function ChatScreen({ initial }: { initial: Saved }) {
   const [saved, setSaved] = useState<Saved>(initial);
   const [draft, setDraft] = useState<Draft>(() => toDraft(initial.profile));
   const [question, setQuestion] = useState("");
-  const [pending, setPending] = useState(false);
+  /** 답을 기다리는 중이면 무슨 요청을 언제 보냈나 */
+  const [pending, setPending] = useState<Waiting | null>(null);
   const [profileOpen, setProfileOpen] = useState(initial.profile === null);
 
   const update = (next: Saved) => {
@@ -73,12 +79,12 @@ function ChatScreen({ initial }: { initial: Saved }) {
   const submit = async () => {
     if (!canSend || !profile) return;
     const q = question.trim();
-    setPending(true);
+    setPending(startWaiting("ask"));
     setProfileOpen(false);
     const result = await sendChat({ question: q, profile });
     update({ profile, turns: [...saved.turns, { question: q, result }] });
     setQuestion("");
-    setPending(false);
+    setPending(null);
   };
 
   /** 확인 질문에 답한 정책만 다시 판정한다(D21). 새 검색·이해 단계 없이 앞 턴의 요청값을 그대로 보낸다 */
@@ -86,12 +92,12 @@ function ChatScreen({ initial }: { initial: Saved }) {
     if (!profile || pending) return;
     const cards = data.cards.filter((c) => picked[c.id] && c.askUser);
     if (cards.length === 0) return;
-    setPending(true);
+    setPending(startWaiting("rejudge"));
     const answers = cards.map((c) => ({ policyId: c.id, question: c.askUser!, answer: picked[c.id] }));
     const result = await sendChat({ question: turn.question, profile, followUp: { query: { major: data.query.major, minor: data.query.minor, keyword: data.query.keyword }, answers } });
     const answered = cards.map((c) => ({ name: c.name, question: c.askUser!, answer: picked[c.id] }));
     update({ profile, turns: [...saved.turns, { question: turn.question, answered, result }] });
-    setPending(false);
+    setPending(null);
   };
 
   const field = (key: keyof Draft) => ({
@@ -165,10 +171,10 @@ function ChatScreen({ initial }: { initial: Saved }) {
             ) : (
               <p className="self-end rounded-2xl bg-zinc-900 px-4 py-2 text-white dark:bg-zinc-100 dark:text-zinc-900">{t.question}</p>
             )}
-            {t.result.ok ? <Answer data={t.result.data} reJudged={Boolean(t.answered)} busy={pending} onFollowUp={(picked) => t.result.ok && followUp(t, t.result.data, picked)} /> : <p className="rounded-lg bg-orange-50 px-4 py-3 text-orange-900 dark:bg-orange-950 dark:text-orange-100">{t.result.message}</p>}
+            {t.result.ok ? <Answer data={t.result.data} reJudged={Boolean(t.answered)} busy={pending !== null} onFollowUp={(picked) => t.result.ok && followUp(t, t.result.data, picked)} /> : <p className="rounded-lg bg-orange-50 px-4 py-3 text-orange-900 dark:bg-orange-950 dark:text-orange-100">{t.result.message}</p>}
           </li>
         ))}
-        {pending && <li className="text-zinc-500">정책을 찾고 자격을 확인하고 있어요. 10초 정도 걸려요…</li>}
+        {pending && <Progress key={pending.since} kind={pending.kind} since={pending.since} />}
       </ol>
 
       {saved.turns.length === 0 && !pending && (
@@ -254,6 +260,29 @@ const VERDICT: Record<Verdict, { label: string; className: string }> = {
 };
 
 const ORDER: Record<Verdict, number> = { 가능: 0, "확인 필요": 1, 불가: 2 };
+
+/** 답을 기다리는 동안 단계와 흐른 초를 보여 준다. 단계는 시간으로 어림한 것이다(lib/ui/progress.ts) */
+function Progress({ kind, since }: { kind: "ask" | "rejudge"; since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(id);
+  }, []);
+  const elapsed = Math.max(0, now - since);
+  return (
+    <li className="flex flex-col gap-2 rounded-lg border border-zinc-200 px-4 py-3 text-sm dark:border-zinc-800" aria-live="polite">
+      <ol className="flex flex-col gap-1">
+        {stagesAt(elapsed, kind).map((s) => (
+          <li key={s.label} className={s.state === "next" ? "text-zinc-400 dark:text-zinc-600" : s.state === "now" ? "font-medium" : "text-zinc-500"}>
+            <span aria-hidden className="inline-block w-5">{s.state === "done" ? "✓" : s.state === "now" ? "…" : "·"}</span>
+            {s.label}
+          </li>
+        ))}
+      </ol>
+      <p className="text-zinc-500">{Math.floor(elapsed / 1000)}초 지났어요. 보통 10~20초 걸려요.</p>
+    </li>
+  );
+}
 
 function Answer({ data, reJudged, busy, onFollowUp }: { data: ChatResponse; reJudged: boolean; busy: boolean; onFollowUp: (picked: Record<string, Answer>) => void }) {
   const [picked, setPicked] = useState<Record<string, Answer>>({});

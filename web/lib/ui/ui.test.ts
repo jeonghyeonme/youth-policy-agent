@@ -5,6 +5,7 @@ import { parseChatRequest } from "../chat/validate.ts";
 import { parseResponse } from "../sources/youthcenter.ts";
 import { readSample } from "../test/fixtures.ts";
 import { AGES, HOUSEHOLDS, HOUSINGS, INCOMES, JOBS, MARITAL, REGIONS, SCHOOLS } from "./options.ts";
+import { stagesAt } from "./progress.ts";
 import { sendChat } from "./send.ts";
 import { EMPTY, KEY, load, parseSaved, save } from "./session.ts";
 import type { Saved } from "./session.ts";
@@ -91,4 +92,13 @@ test("답이 너무 늦으면 기다리지 않고 시간 초과 안내를 보여
     });
   const r = await sendChat(REQ, slow, 20);
   assert.ok(!r.ok && /오래 걸려/.test(r.message));
+});
+
+test("기다리는 동안 단계는 시간 순서대로 하나씩 넘어가고, 마지막 단계에서 멈춘다", () => {
+  const nowLabel = (ms: number, kind: "ask" | "rejudge") => stagesAt(ms, kind).find((s) => s.state === "now")?.label;
+  assert.equal(nowLabel(0, "ask"), "질문 이해하기");
+  assert.deepEqual(stagesAt(0, "ask").map((s) => s.state), ["now", "next", "next"]);
+  assert.equal(nowLabel(3_500, "ask"), "정책 찾기");
+  assert.deepEqual(stagesAt(60_000, "ask").map((s) => s.state), ["done", "done", "now"]);
+  assert.deepEqual(stagesAt(30_000, "rejudge").map((s) => s.state), ["now"]);
 });

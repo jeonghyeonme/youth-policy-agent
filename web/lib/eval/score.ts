@@ -2,7 +2,8 @@
 import type { Verdict } from "../policy/types.ts";
 import type { EvalCase } from "./cases.ts";
 
-export type Tokens = { prompt: number; completion: number };
+/** seconds: 이 LLM 호출 하나에 걸린 시간(분당 한도 대기 제외). 예전 기록에는 없다 */
+export type Tokens = { prompt: number; completion: number; seconds?: number };
 
 /** run-eval이 질문마다 남기는 기록. 가상 인물의 질문과 공공 정책 이름만 담는다. */
 export type CaseRun = {
@@ -19,7 +20,8 @@ export type CaseRun = {
 };
 
 /** source: 정책을 어디서 읽었나(DB·API). 예전 기록에는 없다 */
-export type Run = { provider: string; model: string; source?: "db" | "api"; startedAt: string; cases: CaseRun[] };
+/** judgeEffort: 판정 호출의 추론 강도를 바꿔 돌렸을 때만 적힌다 */
+export type Run = { provider: string; model: string; source?: "db" | "api"; judgeEffort?: string; startedAt: string; cases: CaseRun[] };
 
 export type CaseScore = {
   id: string;
@@ -31,6 +33,8 @@ export type CaseScore = {
   judge: { compared: number; agree: number; falsePossible: string[] };
   tokens: number;
   seconds: number;
+  /** LLM 호출별 시간(이해, 판정). 예전 기록이면 빈 배열 */
+  callSeconds: number[];
 };
 
 const norm = (s: string): string => s.replace(/\s+/g, "");
@@ -71,6 +75,7 @@ export const scoreCase = (c: EvalCase, r: CaseRun): CaseScore => {
     judge: { compared, agree, falsePossible },
     tokens: r.tokens.reduce((n, t) => n + t.prompt + t.completion, 0),
     seconds: r.seconds,
+    callSeconds: r.tokens.flatMap((t) => (t.seconds === undefined ? [] : [t.seconds])),
   };
 };
 
@@ -88,12 +93,17 @@ export type Summary = {
   falsePossible: number;
   avgTokens: number;
   avgSeconds: number;
+  /** 질문 이해(첫 호출)·판정(마지막 호출) 평균 초. 호출 시간이 기록된 질문만, 한 자리 소수 */
+  avgUnderstandSeconds: number | null;
+  avgJudgeSeconds: number | null;
 };
 
 export const summarize = (scores: readonly CaseScore[]): Summary => {
   const ok = scores.filter((s) => s.error === null);
   const avg = (xs: number[]) => (xs.length === 0 ? 0 : Math.round(xs.reduce((a, b) => a + b, 0) / xs.length));
   const labeled = scores.filter((s) => s.find !== null);
+  const timed = ok.filter((s) => s.callSeconds.length >= 2);
+  const avg1 = (xs: number[]) => (xs.length === 0 ? null : Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10);
   return {
     ran: scores.length,
     errors: scores.length - ok.length,
@@ -107,6 +117,8 @@ export const summarize = (scores: readonly CaseScore[]): Summary => {
     falsePossible: scores.reduce((n, s) => n + s.judge.falsePossible.length, 0),
     avgTokens: avg(ok.map((s) => s.tokens)),
     avgSeconds: avg(ok.map((s) => s.seconds)),
+    avgUnderstandSeconds: avg1(timed.map((s) => s.callSeconds[0])),
+    avgJudgeSeconds: avg1(timed.map((s) => s.callSeconds[s.callSeconds.length - 1])),
   };
 };
 
@@ -124,11 +136,12 @@ export const formatReport = (run: Run, result: { scores: CaseScore[]; summary: S
   const s = result.summary;
   const yn = (b: boolean | null) => (b === null ? "-" : b ? "O" : "X");
   const lines = [
-    `평가: ${run.provider} ${run.model}${run.source ? ` · 정책 ${run.source === "db" ? "DB" : "API"}` : ""} (${run.startedAt})`,
+    `평가: ${run.provider} ${run.model}${run.source ? ` · 정책 ${run.source === "db" ? "DB" : "API"}` : ""}${run.judgeEffort ? ` · 판정 추론 ${run.judgeEffort}` : ""} (${run.startedAt})`,
     `이해 대분류 ${s.majorOk}/${s.ran} · 중분류 ${s.minorOk}/${s.minorScored}`,
     `찾기 실패 ${s.findFailed}/${s.findLabeled} (라벨된 질문 중 relevant가 상위 카드에 다 나오지 않음, D22 도입 조건은 3 이상)`,
     `판정 일치 ${s.judgeAgree}/${s.judgeCompared} · 잘못된 "가능" ${s.falsePossible}건`,
     `평균 토큰 ${s.avgTokens} · 평균 ${s.avgSeconds}초 · 오류 ${s.errors}건`,
+    ...(s.avgJudgeSeconds === null ? [] : [`LLM 호출 평균: 이해 ${s.avgUnderstandSeconds}초 · 판정 ${s.avgJudgeSeconds}초 (분당 한도 대기 제외)`]),
     "",
     "| 질문 | 대분류 | 중분류 | 찾기(상위/아래/없음) | 판정 일치 | 잘못된 가능 | 토큰 | 오류 |",
     "| --- | --- | --- | --- | --- | --- | --- | --- |",
