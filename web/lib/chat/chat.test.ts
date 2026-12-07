@@ -312,11 +312,11 @@ test("D24 조건 뽑기: 목록 밖 값은 버리고, 서울 구는 코드로, �
     special: ["기타", "장애인", "외계인"],
     housing: "전세",
     household: 1,
-    sensitive: ["소득 금액", "주민번호"],
+    sensitive: ["소득 금액", "주민번호", "전화번호"],
   });
   assert.deepEqual(u.terms, ["월세"]);
   assert.deepEqual(u.profile, { age: 26, sggCode: "11440", job: "0013003", special: ["0014005"], householdSize: 1 });
-  assert.deepEqual(u.sensitive, ["소득 금액"]);
+  assert.deepEqual(u.sensitive, ["소득 금액", "전화번호"]);
   assert.deepEqual(parseUnderstanding({ major: "주거", age: 70, region: "부산 해운대구", household: 0 }).profile, {});
   assert.deepEqual(parseUnderstanding({ major: "주거", region: "부산" }).profile, { sggCode: "26" }, "구를 몰라도 시·도는 받는다(log/067)");
 });

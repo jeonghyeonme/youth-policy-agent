@@ -11,7 +11,7 @@ export const ANSWERS = ["예", "아니오", "모름"] as const;
 export type Answer = (typeof ANSWERS)[number];
 
 /** 질문에 들어 있었지만 검색·판정에 쓰지 않은 민감한 정보 종류(D24 F). 값은 받지도 돌려주지도 않는다 */
-export const SENSITIVE = ["소득 금액", "이름", "주소"] as const;
+export const SENSITIVE = ["소득 금액", "이름", "주소", "전화번호", "주민등록번호"] as const;
 export type Sensitive = (typeof SENSITIVE)[number];
 
 /** 사용자 조건. 모두 코드 값이고, 모르면 비워 둔다(D24: 정보가 없으면 그 조건으로 비추천하지 않는다) */

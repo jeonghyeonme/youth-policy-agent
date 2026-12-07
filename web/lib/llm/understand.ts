@@ -39,9 +39,9 @@ const SYSTEM = `너는 청년 정책 검색 도우미다. 사용자의 글을 �
   - school: 다음 중 하나 — ${names(SCHOOLS)}
   - marital: 다음 중 하나 — ${names(MARITAL)}
   - special: 해당한다고 말한 것 목록(없으면 []) — ${names(SPECIAL)}
-  - housing: 다음 중 하나 — ${HOUSING_KNOWN.join(", ")}
+  - housing: 다음 중 하나 — ${HOUSING_KNOWN.join(", ")}. "주택 있음"은 자기 집을 가졌다고 말한 경우만이다. 월세·전세로 산다거나 어디에 산다는 말만으로는 "주택 있음"이 아니다(무주택이라 말하지 않았으면 null)
   - household: 가구원 수 정수(혼자 살면 1)
-- sensitive: 글에 다음이 들어 있으면 그 종류만 목록으로 쓴다(값은 쓰지 않는다) — ${SENSITIVE.join(", ")}. "소득 금액"은 연봉·월급처럼 구체적인 금액, "주소"는 구보다 자세한 주소(동·도로명·번지)다.
+- sensitive: 글에 다음이 들어 있으면 그 종류만 목록으로 쓴다(값은 쓰지 않는다) — ${SENSITIVE.join(", ")}. "소득 금액"은 연봉·월급처럼 구체적인 금액, "주소"는 구보다 자세한 주소(동·도로명·번지), "전화번호"는 휴대폰·전화번호, "주민등록번호"는 주민번호(앞자리만 있어도)다.
 JSON 하나만 출력한다: {"major": "..." 또는 null, "minor": ..., "keyword": ..., "terms": [...], "age": ..., "region": ..., "job": ..., "school": ..., "marital": ..., "special": [...], "housing": ..., "household": ..., "sensitive": [...]}`;
 
 export const understandMessages = (question: string): Message[] => [
