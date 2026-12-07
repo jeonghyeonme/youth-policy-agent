@@ -50,12 +50,25 @@ test("업체마다 주소·키·추론 강도 보내는 방법이 다르다 (D23
   assert.deepEqual(bodies.map((b) => b.model), ["openai/gpt-oss-120b", "some/model:free", "gemini-flash-lite", "openai/gpt-oss-120b"]);
 });
 
+test("OpenAI는 temperature를 보내지 않고 추론 강도는 reasoning_effort로 보낸다", async () => {
+  const { seen, fakeFetch } = capture();
+  await chatJson(config({ LLM_PROVIDER: "openai", LLM_MODEL: "some-model", OPENAI_API_KEY: "A" }), fakeFetch)([], { reasoningEffort: "low" });
+  await chatJson(config({ GROQ_API_KEY: "G" }), fakeFetch)([]);
+  const [openai, groq] = seen.map((s) => JSON.parse(s.body));
+  assert.equal(new URL(seen[0].url).host, "api.openai.com");
+  assert.equal(seen[0].headers.get("authorization"), "Bearer A");
+  assert.deepEqual([openai.temperature, openai.reasoning_effort, openai.model], [undefined, "low", "some-model"]);
+  assert.deepEqual(openai.response_format, { type: "json_object" });
+  assert.equal(groq.temperature, 0);
+});
+
 test("설정이 빠지면 무엇을 채울지 알려 주고, 키 값은 문구에 넣지 않는다", () => {
   assert.deepEqual(llmFromEnv({}), { error: "GROQ_API_KEY가 없다" });
   assert.deepEqual(llmFromEnv({ LLM_PROVIDER: "gemini", GEMINI_API_KEY: "SECRET" }), { error: "gemini는 LLM_MODEL을 정해야 한다" });
   const unknown = llmFromEnv({ LLM_PROVIDER: "toString", GROQ_API_KEY: "SECRET" });
   assert.ok("error" in unknown && unknown.error.startsWith("LLM_PROVIDER는") && !unknown.error.includes("SECRET"));
-  assert.deepEqual(Object.keys(PROVIDERS), ["groq", "gemini", "openrouter", "nvidia"]);
+  assert.deepEqual(Object.keys(PROVIDERS), ["groq", "gemini", "openrouter", "nvidia", "openai"]);
+  assert.deepEqual(llmFromEnv({ LLM_PROVIDER: "openai", OPENAI_API_KEY: "SECRET" }), { error: "openai는 LLM_MODEL을 정해야 한다" });
 });
 
 test("429는 한도 오류로 바꾸고, 다른 오류는 업체 이름과 상태 코드만 남긴다", async () => {

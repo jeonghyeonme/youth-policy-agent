@@ -56,6 +56,7 @@ node --env-file=../.env scripts/run-eval.ts --out ../experiments/eval/runs/2026-
 | NVIDIA Build | `nvidia` | `NVIDIA_API_KEY` | 기본 `openai/gpt-oss-120b`(같은 모델이라 업체 차이만 본다) |
 | Gemini | `gemini` | `GEMINI_API_KEY` | `LLM_MODEL` 필수. AI Studio에서 무료로 쓸 수 있는 Flash-Lite 계열 이름 |
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | `LLM_MODEL` 필수. 이름이 `:free`로 끝나는 모델 |
+| OpenAI(유료, log/057) | `openai` | `OPENAI_API_KEY` | `LLM_MODEL` 필수. 콘솔에서 쓸 수 있는 모델 이름. `temperature`는 보내지 않는다 |
 
 ```bash
 LLM_PROVIDER=nvidia node --env-file=../.env scripts/run-eval.ts --out ../experiments/eval/runs/2026-12-03-nvidia.json
@@ -69,4 +70,5 @@ $env:LLM_PROVIDER="nvidia"; node --env-file=../.env scripts/run-eval.ts --out ..
 
 - Gemini는 시험 전에 무료 단계의 데이터 사용 약관을 확인한다(D23). 질문은 모두 가상 인물이다.
 - JSON 모드(`response_format`)는 Groq만 실측했다. 다른 업체가 무시해도 코드 블록으로 싼 JSON은 읽는다. JSON이 아닌 답이 오면 그 질문은 오류로 기록된다. 그것도 비교 결과다.
+- OpenAI는 유료다. 평가 세트 한 번(LLM 20회, 약 6만 토큰)의 비용은 모델 단가 × 토큰으로 미리 계산하고, 콘솔에서 사용 한도(budget)를 걸어 둔다.
 - 무료 한도가 업체마다 다르다. 분당 한도에 걸리면 기다렸다 다시 부르지만(최대 3회 시도), 하루 한도(예: OpenRouter 무료 하루 50회, 질문당 2회)는 넘기면 실패한다.

@@ -23,7 +23,7 @@ export type ReasoningEffort = "low" | "medium" | "high";
 
 export type ChatJson = (messages: Message[], options?: { reasoningEffort?: ReasoningEffort }) => Promise<{ json: unknown; usage: Usage | null }>;
 
-export type ProviderId = "groq" | "gemini" | "openrouter" | "nvidia";
+export type ProviderId = "groq" | "gemini" | "openrouter" | "nvidia" | "openai";
 
 export type Provider = {
   id: ProviderId;
@@ -33,14 +33,18 @@ export type Provider = {
   keyEnv: string;
   /** 추론 강도를 보내는 방법. OpenRouter만 reasoning.effort 객체를 쓴다 */
   reasoning: "reasoning_effort" | "reasoning_object";
+  /** false면 temperature를 보내지 않는다. OpenAI 추론 모델(GPT-5 계열)은 기본값 외 temperature를 400으로 거절한다고 보고된다(포럼, 공식 문서 미확인) */
+  temperature: boolean;
 };
 
 /** 엔드포인트는 각 업체 문서(2026-12-03 확인). JSON 모드는 Groq만 실측했다(나머지는 parseJsonContent가 코드 블록도 읽는다). */
 export const PROVIDERS: Readonly<Record<ProviderId, Provider>> = {
-  groq: { id: "groq", url: "https://api.groq.com/openai/v1/chat/completions", defaultModel: "openai/gpt-oss-120b", keyEnv: "GROQ_API_KEY", reasoning: "reasoning_effort" },
-  gemini: { id: "gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", defaultModel: null, keyEnv: "GEMINI_API_KEY", reasoning: "reasoning_effort" },
-  openrouter: { id: "openrouter", url: "https://openrouter.ai/api/v1/chat/completions", defaultModel: null, keyEnv: "OPENROUTER_API_KEY", reasoning: "reasoning_object" },
-  nvidia: { id: "nvidia", url: "https://integrate.api.nvidia.com/v1/chat/completions", defaultModel: "openai/gpt-oss-120b", keyEnv: "NVIDIA_API_KEY", reasoning: "reasoning_effort" },
+  groq: { id: "groq", url: "https://api.groq.com/openai/v1/chat/completions", defaultModel: "openai/gpt-oss-120b", keyEnv: "GROQ_API_KEY", reasoning: "reasoning_effort", temperature: true },
+  gemini: { id: "gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", defaultModel: null, keyEnv: "GEMINI_API_KEY", reasoning: "reasoning_effort", temperature: true },
+  openrouter: { id: "openrouter", url: "https://openrouter.ai/api/v1/chat/completions", defaultModel: null, keyEnv: "OPENROUTER_API_KEY", reasoning: "reasoning_object", temperature: true },
+  nvidia: { id: "nvidia", url: "https://integrate.api.nvidia.com/v1/chat/completions", defaultModel: "openai/gpt-oss-120b", keyEnv: "NVIDIA_API_KEY", reasoning: "reasoning_effort", temperature: true },
+  // 유료. 모델은 LLM_MODEL로 정한다(2026-12-07 PM 지시로 D23 비교 후보에 추가, log/057)
+  openai: { id: "openai", url: "https://api.openai.com/v1/chat/completions", defaultModel: null, keyEnv: "OPENAI_API_KEY", reasoning: "reasoning_effort", temperature: false },
 };
 
 export type LlmConfig = { provider: Provider; model: string; apiKey: string };
@@ -79,7 +83,7 @@ export const chatJson =
         body: JSON.stringify({
           model,
           messages,
-          temperature: 0,
+          ...(provider.temperature && { temperature: 0 }),
           response_format: { type: "json_object" },
           ...(effort && (provider.reasoning === "reasoning_object" ? { reasoning: { effort } } : { reasoning_effort: effort })),
         }),
