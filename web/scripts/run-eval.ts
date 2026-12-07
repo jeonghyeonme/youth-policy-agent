@@ -1,6 +1,7 @@
 // 사람이 로컬에서 실제 키로 평가 세트를 돌리는 스크립트(AI 도구는 실행하지 않는다, AGENTS.md "API 키").
 //   cd web && node --env-file=../.env scripts/run-eval.ts --out ../experiments/eval/runs/<날짜>-groq.json
 //   다른 업체(D23): LLM_PROVIDER=gemini LLM_MODEL=<모델> 를 앞에 붙인다(PowerShell은 $env:LLM_PROVIDER="gemini" 먼저).
+//   유사 검색(D25)을 켜고 비교: SIMILAR_SEARCH=on 을 앞에 붙인다(PowerShell은 $env:SIMILAR_SEARCH="on" 먼저). 기록에 similar: true가 남는다.
 //   특정 질문만: ... scripts/run-eval.ts --out <파일> E01 E03
 // --out은 폴더가 없으면 만들고 UTF-8로 쓴다(PowerShell의 > 는 UTF-16으로 저장해서 쓰지 않는다). --out이 없으면 기록을 stdout에 찍는다.
 // 질문 하나에 온통청년 최대 2회, LLM 2회. 10개면 LLM 약 6만 토큰이고, 분당 한도 때문에 몇 분 걸린다.
@@ -35,20 +36,20 @@ const only = args.filter((a, i) => a !== "--out" && i !== outAt + 1 && /^E\d+$/.
 const cases = only.length > 0 ? CASES.filter((c) => only.includes(c.id)) : CASES;
 
 const chat = retryOnRateLimit(chatJson(llm));
-console.error(`정책 출처: ${source.kind === "db" ? "정책 DB" : "온통청년 API"}`);
-const run: Run = { provider: llm.provider.id, model: llm.model, source: source.kind, startedAt: new Date().toISOString(), cases: [] };
+console.error(`정책 출처: ${source.kind === "db" ? "정책 DB" : "온통청년 API"} · 유사 검색 ${source.similar ? "켬" : "끔"}`);
+const run: Run = { provider: llm.provider.id, model: llm.model, source: source.kind, similar: Boolean(source.similar), startedAt: new Date().toISOString(), cases: [] };
 
 for (const c of cases) {
   console.error(`${c.id} 실행 중`);
   const tokens: Tokens[] = [];
-  let trace: { matched: Policy[]; picked: Policy[] } = { matched: [], picked: [] };
+  let trace: { matched: Policy[]; picked: Policy[]; similar?: string[] } = { matched: [], picked: [] };
   const started = Date.now();
   const record = (r: Partial<CaseRun>): CaseRun => ({
     id: c.id,
     seconds: (Date.now() - started) / 1000,
     tokens,
     understanding: null,
-    candidates: trace.matched.map((p) => ({ id: p.id, name: p.name })),
+    candidates: trace.matched.map((p) => ({ id: p.id, name: p.name, ...(trace.similar?.includes(p.id) && { similar: true }) })),
     cards: [],
     error: null,
     ...r,
@@ -63,11 +64,12 @@ for (const c of cases) {
           return r;
         },
         fetchPolicies: source.fetch,
+        similarPolicies: source.similar,
         today: new Date(),
         trace: (t) => (trace = t),
       },
     );
-    run.cases.push(record({ understanding: res.query, cards: res.cards.map((x) => ({ id: x.id, name: x.name, verdict: x.verdict })) }));
+    run.cases.push(record({ understanding: res.query, profile: res.profile, cards: res.cards.map((x) => ({ id: x.id, name: x.name, verdict: x.verdict })) }));
   } catch (e) {
     run.cases.push(record({ error: e instanceof Error ? e.message : String(e) }));
   }

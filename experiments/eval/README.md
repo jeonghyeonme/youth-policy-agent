@@ -55,6 +55,7 @@ node --env-file=../.env scripts/run-eval.ts --out ../experiments/eval/runs/2026-
 | NVIDIA Build | `nvidia` | `NVIDIA_API_KEY` | 기본 `openai/gpt-oss-120b`(같은 모델이라 업체 차이만 본다) |
 | Gemini | `gemini` | `GEMINI_API_KEY` | `LLM_MODEL` 필수. AI Studio에서 무료로 쓸 수 있는 Flash-Lite 계열 이름 |
 | OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | `LLM_MODEL` 필수. 이름이 `:free`로 끝나는 모델 |
+| OpenAI(유료, log/059) | `openai` | `OPENAI_API_KEY` | `LLM_MODEL` 필수. `reasoning_effort`를 받는 추론 모델만. temperature는 보내지 않는다 |
 
 ```bash
 LLM_PROVIDER=nvidia node --env-file=../.env scripts/run-eval.ts --out ../experiments/eval/runs/2026-12-03-nvidia.json

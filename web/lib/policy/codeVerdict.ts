@@ -33,8 +33,8 @@ const LISTS = [
 
 /**
  * 코드로 결론이 나면 판정·이유·질문을, 아니면 null을 돌려준다.
- * 학력·혼인·취업: 목록에 사용자 값이 없으면 "불가", 사용자 값을 모르면 "확인 필요".
- * 특화 요건(여성·수급자 등): 사용자가 해당한다고 답하지 않았으면 "확인 필요".
+ * 학력·혼인·취업: 목록에 사용자 값이 없으면 "불가". 사용자 값을 모르면 판정하지 않는다(D24: 정보가 없으면 그 조건으로 비추천하지 않는다).
+ * 특화 요건(여성·수급자 등): 사용자가 해당한다고 말하지 않았으면 "확인 필요". 일반 조건이 아니라 대상을 한정하는 요건이라서다.
  */
 export const codeCheck = (p: Policy, profile: Profile): Finding | null => {
   let unknown: Finding | null = null;
@@ -42,9 +42,7 @@ export const codeCheck = (p: Policy, profile: Profile): Finding | null => {
     const codes = p[field];
     if (codes.length === 0 || codes.includes(any)) continue;
     const value = profile[key];
-    if (value === undefined) {
-      unknown ??= { verdict: "확인 필요", reason: `${label} 요건이 있다: ${names(codes)}`, askUser: `${label}이(가) ${names(codes)} 중 하나에 해당하나요?` };
-    } else if (!codes.includes(value)) {
+    if (value !== undefined && !codes.includes(value)) {
       if (key === "school" && schoolGap(codes, value) === "확인 필요") {
         unknown ??= { verdict: "확인 필요", reason: `학력 요건이 ${names(codes)}로 적혀 있다(그 이상 학력도 되는지 확인 필요)`, askUser: `학력 요건(${names(codes)})이 "그 이상 학력도 가능"인지 공고에서 확인해 주세요.` };
         continue;
@@ -57,6 +55,24 @@ export const codeCheck = (p: Policy, profile: Profile): Finding | null => {
     return { verdict: "확인 필요", reason: `대상 요건이 있다: ${names(special)}`, askUser: `${names(special)} 중 해당하는 것이 있나요?` };
   }
   return unknown;
+};
+
+/**
+ * 공고에서 더 확인해야 할 조건 이름(log/061, PM 2026-12-08 "서버 규칙으로"). 정책에 코드 제한이 있는데 사용자 값을 모르면 붙인다.
+ * 사는 곳은 넣지 않는다: 모르면 전국 정책만 찾아서 지역 제한이 남지 않는다. 소득은 서술형이라 코드로 알 수 없어 넣지 않는다.
+ */
+export const needsInfo = (p: Policy, profile: Profile): string[] => {
+  const needs: string[] = [];
+  if (p.age !== null && profile.age === undefined) needs.push("나이");
+  for (const { field, any, key, label } of LISTS) {
+    const codes = p[field];
+    if (codes.length === 0 || codes.includes(any)) continue;
+    const value = profile[key];
+    if (value === undefined || (key === "school" && !codes.includes(value) && schoolGap(codes, value) === "확인 필요")) needs.push(label);
+  }
+  const special = p.specialCodes.filter((c) => c !== ANY.special);
+  if (special.length > 0 && !special.some((c) => profile.special?.includes(c))) needs.push(`대상: ${names(special)}`);
+  return needs;
 };
 
 export const codeVerdict = (p: Policy, profile: Profile): Verdict | null => codeCheck(p, profile)?.verdict ?? null;

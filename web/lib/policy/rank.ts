@@ -10,11 +10,14 @@ export const TOP_N = 5;
 /** 거의 모든 청년 정책에 들어 있어 순위를 가르지 못하는 단어 */
 const GENERIC = new Set(["청년", "지원", "정책", "사업"]);
 
+/** 순위를 가를 수 있는 단어만 남긴다. 유사 검색(D25)도 같은 기준을 쓴다: 흔한 단어는 거의 모든 정책과 1.0으로 닮는다(log/057) */
+export const usefulTerms = (terms: readonly string[]): string[] => terms.filter((t) => !GENERIC.has(t));
+
 const count = (text: string, terms: readonly string[]): number => terms.filter((t) => text.includes(t)).length;
 
 /** 질문 단어가 이름에 들면 3점, 설명·지원 내용에만 들면 1점 */
 export const termScore = (p: Policy, terms: readonly string[]): number => {
-  const useful = terms.filter((t) => !GENERIC.has(t));
+  const useful = usefulTerms(terms);
   return 3 * count(p.name, useful) + count(`${p.summary} ${p.support}`, useful.filter((t) => !p.name.includes(t)));
 };
 
