@@ -1,12 +1,13 @@
 "use client";
 // 채팅 화면(T9, D24). 조건 입력란 없이 질문만 받는다. 서버가 질문에서 뽑은 조건(코드 값)을 돌려주면
 // 이 브라우저의 sessionStorage에만 두었다가 다음 요청에 보낸다(D11, D21, D24).
-// 결과를 먼저 보여 주고(추천·비추천), 그 뒤에 더 알려 주면 좋은 정보를 묻는다.
+// 결과를 먼저 보여 주고(판정한 상위 정책 한 목록 + 접는 나머지 목록, 카드별 확인할 조건 라벨), 그 뒤에 더 알려 주면 좋은 정보를 묻는다.
+// 추천·비추천 구분은 없고 해당 안 되는 정책은 보여 주지 않는다(log/060, log/061).
+// 정보는 아래 대화창으로만 더 받는다. 카드별 확인 질문 버튼·추가 정보 입력란·다시 판정은 없앴다(log/060, PM 2026-12-08).
 // 생김새는 UI 시안(디자인 캔버스 "청년 정책 안내 에이전트 UI 시안", 2026-12-06)을 따른다.
-import { useState, useSyncExternalStore } from "react";
-import { ANSWERS } from "@/lib/chat/types.ts";
-import type { Answer, Card, ChatResponse } from "@/lib/chat/types.ts";
-import { followUpRequest, sendChat } from "@/lib/ui/send.ts";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { Card, ChatResponse } from "@/lib/chat/types.ts";
+import { sendChat } from "@/lib/ui/send.ts";
 import { addTurn, EMPTY, load, save } from "@/lib/ui/session.ts";
 import type { Saved } from "@/lib/ui/session.ts";
 
@@ -41,9 +42,10 @@ function ChatScreen({ initial }: { initial: Saved }) {
 
   const canSend = question.trim().length > 0 && question.length <= MAX && !pending;
 
-  const submit = async () => {
-    if (!canSend) return;
-    const q = question.trim();
+  /** 입력창 내용이나 자주 묻는 질문을 바로 보낸다 */
+  const send = async (text: string) => {
+    const q = text.trim();
+    if (pending || q.length === 0 || q.length > MAX) return;
     setPending(true);
     const result = await sendChat({ question: q, profile: saved.profile, ...(saved.previous && { previous: saved.previous }) });
     update(addTurn(saved, { question: q, result }));
@@ -51,24 +53,18 @@ function ChatScreen({ initial }: { initial: Saved }) {
     setPending(false);
   };
 
-  /** 고른 확인 질문 답과 추가 정보로 "추가 확인 필요" 카드만 다시 판정한다(D21, D24) */
-  const reJudge = async (question: string, data: ChatResponse, picked: Record<string, Answer>, extra: string) => {
-    if (pending) return;
-    const req = followUpRequest(question, data, saved.profile, picked, extra);
-    if (!req) return;
-    setPending(true);
-    const result = await sendChat(req);
-    const answered = data.cards.filter((c) => c.askUser && picked[c.id] && c.verdict === "확인 필요").map((c) => ({ name: c.name, question: c.askUser!, answer: picked[c.id] }));
-    update(addTurn(saved, { question, answered, ...(extra.trim() && { extra: extra.trim() }), result }));
-    setPending(false);
-  };
-
   const empty = saved.turns.length === 0 && !pending;
+
+  // 질문을 보내거나 답변이 오면 맨 아래로 내린다(log/062)
+  const bottom = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!empty) bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [saved.turns.length, pending, empty]);
   const composer = (
     <Composer
       value={question}
       onChange={setQuestion}
-      onSubmit={submit}
+      onSubmit={() => send(question)}
       canSend={canSend}
       rows={empty ? 2 : 1}
       placeholder={empty ? "예: 서울 마포구 사는 26살인데 아직 취업 못 했어요. 받을 수 있는 지원금 있어요?" : "더 묻거나 조건을 알려 주세요 (예: 27살이고 관악구 살아요)"}
@@ -113,7 +109,7 @@ function ChatScreen({ initial }: { initial: Saved }) {
                   <button
                     key={e.text}
                     type="button"
-                    onClick={() => setQuestion(e.text)}
+                    onClick={() => send(e.text)}
                     className="flex flex-col items-start gap-1.5 rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-3.5 text-left hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:bg-zinc-800"
                   >
                     <span className="text-[13px] font-bold text-teal-800 dark:text-teal-400">{e.topic}</span>
@@ -136,7 +132,7 @@ function ChatScreen({ initial }: { initial: Saved }) {
                   <UserBubble turn={t} />
                   <Assistant>
                     {t.result.ok ? (
-                      <Reply data={t.result.data} reJudged={Boolean(t.answered || t.extra)} busy={pending} onReJudge={(picked, extra) => t.result.ok && reJudge(t.question, t.result.data, picked, extra)} />
+                      <Reply data={t.result.data} reJudged={Boolean(t.answered || t.extra)} />
                     ) : (
                       <p className="rounded-2xl bg-orange-50 px-4 py-3 text-orange-900 dark:bg-orange-950 dark:text-orange-100">{t.result.message}</p>
                     )}
@@ -151,6 +147,7 @@ function ChatScreen({ initial }: { initial: Saved }) {
                 </li>
               )}
             </ol>
+            <div ref={bottom} />
           </main>
           <div className="sticky bottom-0 flex justify-center bg-gradient-to-b from-white/0 to-white to-30% px-6 pb-5 pt-3 dark:from-zinc-950/0 dark:to-zinc-950">
             <div className="flex w-full max-w-[760px] flex-col gap-2">
@@ -238,119 +235,55 @@ function Assistant({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** 답변 한 턴: 조건 안내 → 추천 → 비추천(추가 확인 필요, 다시 판정) → 비추천(해당 안 됨, 접힘) → 더 알려 주면 좋은 정보 */
-function Reply({ data, reJudged, busy, onReJudge }: { data: ChatResponse; reJudged: boolean; busy: boolean; onReJudge: (picked: Record<string, Answer>, extra: string) => void }) {
-  const [picked, setPicked] = useState<Record<string, Answer>>({});
-  const [extra, setExtra] = useState("");
-
-  const recommended = data.cards.filter((c) => c.recommend);
-  const open = data.cards.filter((c) => !c.recommend && c.verdict === "확인 필요");
-  const notFit = data.cards.filter((c) => !c.recommend && c.verdict === "불가");
-  const answeredCount = open.filter((c) => c.askUser && picked[c.id]).length;
-  const ready = answeredCount > 0 || extra.trim().length > 0;
+/** 답변 한 턴: 조건 안내 → 찾은 정책(판정 상위, 불가 제외) → 다른 정책(접힘, 판정 안 함) → 더 알려 주면 좋은 정보 */
+/** reJudged: 예전 "다시 판정" 턴(저장된 대화에 남아 있을 수 있다) */
+function Reply({ data, reJudged }: { data: ChatResponse; reJudged: boolean }) {
+  // 추천·비추천 구분 없이 한 목록(log/061). 해당 안 되는(불가) 정책만 뺀다. 예전에 저장된 대화에는 needs·others가 없다
+  const shown = data.cards.filter((c) => c.verdict !== "불가");
+  const others = data.others ?? [];
 
   return (
     <>
       <Lead data={data} reJudged={reJudged} />
 
-      {recommended.length > 0 && (
-        <Section dot="bg-teal-700" title={`추천 ${recommended.length}건`}>
-          {recommended.map((c) => (
+      {shown.length > 0 && (
+        <Section dot="bg-teal-700" title={`찾은 정책 ${shown.length}건`}>
+          <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">신청할 수 있는지는 공고에서 직접 확인해 주세요. 노란 표시는 공고에서 더 확인해야 할 조건이에요.</p>
+          {shown.map((c) => (
             <article key={c.id} className="flex flex-col gap-2 rounded-2xl border border-zinc-200 px-[18px] py-4 dark:border-zinc-800">
               <div className="flex flex-wrap items-baseline justify-between gap-3">
                 <h3 className="font-bold">{c.name}</h3>
                 <Deadline card={c} />
               </div>
               {c.operator && <p className="text-[13px] text-zinc-500">{c.operator}</p>}
+              <Needs needs={c.needs ?? []} />
               <p className="text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">{c.reason}</p>
-              <div className="flex flex-wrap items-center gap-4">
-                <Link card={c} />
-                <Support card={c} />
-              </div>
+              <Link card={c} />
             </article>
           ))}
         </Section>
       )}
 
-      {open.length > 0 && (
-        <Section dot="bg-amber-700" title={`비추천 · 추가 확인이 필요해요 ${open.length}건`}>
-          <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">지금 정보로는 대상인지 알 수 없어 추천하지 않았어요. 아래 질문에 답하거나 정보를 더 알려 주시겠어요?</p>
-          {open.map((c) => (
-            <article key={c.id} className="flex flex-col gap-2.5 rounded-2xl border border-amber-200 bg-amber-50/60 px-[18px] py-4 dark:border-amber-900 dark:bg-amber-950/40">
-              <div className="flex flex-wrap items-baseline justify-between gap-3">
-                <h3 className="font-bold">{c.name}</h3>
-                <Link card={c} small />
-              </div>
-              <p className="text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">{c.reason}</p>
-              {c.askUser && (
-                <fieldset className="flex flex-col gap-2">
-                  <legend className="mb-2 text-sm font-medium text-orange-900 dark:text-orange-200">{c.askUser}</legend>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ANSWERS.map((a) => {
-                      const on = picked[c.id] === a;
-                      return (
-                        <button
-                          key={a}
-                          type="button"
-                          aria-pressed={on}
-                          onClick={() => setPicked({ ...picked, [c.id]: a })}
-                          className={`min-h-10 rounded-full border px-[18px] text-sm ${on ? "border-orange-900 bg-orange-900 text-white dark:border-orange-200 dark:bg-orange-200 dark:text-orange-950" : "border-amber-300 bg-white text-zinc-700 hover:bg-amber-50 dark:border-amber-800 dark:bg-zinc-900 dark:text-zinc-300"}`}
-                        >
-                          {a}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-              )}
-            </article>
-          ))}
-          <div className="flex flex-col gap-2.5 rounded-2xl border border-zinc-300 px-4 py-3.5 focus-within:border-zinc-500 dark:border-zinc-700">
-            <label className="flex flex-col gap-2.5 text-sm font-medium">
-              <span>
-                추가 정보 <span className="font-normal text-zinc-500">(선택)</span>
-              </span>
-              <textarea
-                value={extra}
-                onChange={(e) => setExtra(e.target.value)}
-                maxLength={MAX}
-                rows={2}
-                placeholder="예: 대학교 졸업했고 혼자 살아요"
-                className="resize-none bg-transparent text-[15px] font-normal leading-relaxed outline-none placeholder:text-zinc-400"
-              />
-            </label>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-[13px] text-zinc-500">{answeredCount > 0 ? `답 ${answeredCount}개 선택됨` : "답을 고르거나 정보를 적어 주세요"}</span>
-              <button
-                type="button"
-                disabled={busy || !ready}
-                onClick={() => onReJudge(picked, extra)}
-                className="min-h-11 rounded-full bg-zinc-900 px-5 text-sm font-medium text-white disabled:opacity-30 dark:bg-zinc-100 dark:text-zinc-900"
-              >
-                다시 판정
-              </button>
-            </div>
-          </div>
-        </Section>
-      )}
-
-      {notFit.length > 0 && (
+      {others.length > 0 && (
         <details className="border-t border-zinc-100 pt-3.5 dark:border-zinc-900">
           <summary className="flex cursor-pointer items-center gap-2 text-[15px] font-bold">
             <span className="h-2 w-2 rounded-full bg-zinc-400" />
-            비추천 · 해당되지 않아요 {notFit.length}건
+            다른 정책 {others.length}건 더 보기
           </summary>
-          <div className="mt-2.5 flex flex-col gap-2.5">
-            {notFit.map((c) => (
-              <article key={c.id} className="flex flex-col gap-1.5 rounded-2xl border border-zinc-200 bg-zinc-50 px-[18px] py-3.5 dark:border-zinc-800 dark:bg-zinc-900">
+          <ul className="mt-2.5 flex flex-col divide-y divide-zinc-100 dark:divide-zinc-900">
+            {others.map((o) => (
+              <li key={o.id} className="flex flex-col gap-1.5 py-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-3">
-                  <h3 className="text-[15px] font-bold text-zinc-600 dark:text-zinc-400">{c.name}</h3>
-                  <Link card={c} small />
+                  <span className="text-[15px] font-medium">{o.name}</span>
+                  <Deadline card={o} />
                 </div>
-                <p className="text-sm text-zinc-500">{c.reason}</p>
-              </article>
+                {o.operator && <p className="text-[13px] text-zinc-500">{o.operator}</p>}
+                <Needs needs={o.needs ?? []} />
+                <Link card={o} small />
+              </li>
             ))}
-          </div>
+          </ul>
+          <p className="mt-1 text-[13px] text-zinc-500">자격은 판정하지 않은 목록이에요. 공고에서 직접 확인해 주세요.</p>
         </details>
       )}
 
@@ -366,7 +299,7 @@ function Reply({ data, reJudged, busy, onReJudge }: { data: ChatResponse; reJudg
           </ul>
         </div>
       )}
-      {data.more > 0 && <p className="text-[13px] text-zinc-500">비슷한 정책이 {data.more}건 더 있어요. 질문을 더 구체적으로 하면 다른 정책을 볼 수 있어요.</p>}
+      {data.more > others.length && <p className="text-[13px] text-zinc-500">비슷한 정책이 {data.more - others.length}건 더 있어요. 질문을 더 구체적으로 하면 다른 정책을 볼 수 있어요.</p>}
     </>
   );
 }
@@ -382,9 +315,11 @@ function Lead({ data, reJudged }: { data: ChatResponse; reJudged: boolean }) {
     );
   } else {
     if (reJudged) lines.push("알려 주신 정보를 반영해 다시 판정했어요.");
-    lines.push(data.conditions.length > 0 ? `${data.conditions.join(", ")} 조건에 부합하는 정책들입니다.` : "알려 주신 조건이 없어 질문 내용과 가장 가까운 정책들을 골랐어요.");
+    // 해당 안 되는(불가) 정책은 화면에 없다. 그것만 남았으면 "부합하는 정책" 대신 못 찾았다고 말한다
+    if (data.cards.length > 0 && data.cards.every((c) => !c.recommend && c.verdict === "불가")) lines.push("알려 주신 조건에 맞는 정책을 찾지 못했어요. 질문을 바꾸거나 정보를 더 알려 주시면 다시 찾아 볼게요.");
+    else lines.push(data.conditions.length > 0 ? `${data.conditions.join(", ")} 조건에 부합하는 정책들입니다.` : "알려 주신 조건이 없어 질문 내용과 가장 가까운 정책들을 골랐어요.");
   }
-  if (data.cards.length > 0) lines.push(NOTICE);
+  if (data.cards.some((c) => c.recommend || c.verdict !== "불가")) lines.push(NOTICE);
   return (
     <div className="flex flex-col gap-2.5">
       {data.conditions.length > 0 && (
@@ -435,9 +370,9 @@ function Section({ dot, title, children }: { dot: string; title: string; childre
   );
 }
 
-const Deadline = ({ card }: { card: Card }) => <span className="text-xs text-zinc-500">{card.applyEnd ? `신청 마감 ${card.applyEnd}` : "상시 신청"}</span>;
+const Deadline = ({ card }: { card: Pick<Card, "applyEnd"> }) => <span className="text-xs text-zinc-500">{card.applyEnd ? `신청 마감 ${card.applyEnd}` : "상시 신청"}</span>;
 
-function Link({ card, small }: { card: Card; small?: boolean }) {
+function Link({ card, small }: { card: Pick<Card, "url">; small?: boolean }) {
   if (!card.url) return null;
   return (
     <a href={card.url} target="_blank" rel="noopener noreferrer" className={`font-medium text-teal-800 hover:text-teal-950 hover:underline dark:text-teal-400 ${small ? "text-[13px]" : "text-sm"}`}>
@@ -446,12 +381,16 @@ function Link({ card, small }: { card: Card; small?: boolean }) {
   );
 }
 
-function Support({ card }: { card: Card }) {
-  if (!card.support) return null;
+/** 공고에서 더 확인할 조건 라벨(log/061). 서버 규칙으로 만든 이름만 보여 준다 */
+function Needs({ needs }: { needs: string[] }) {
+  if (needs.length === 0) return null;
   return (
-    <details className="text-sm text-zinc-600 dark:text-zinc-400">
-      <summary className="cursor-pointer">지원 내용</summary>
-      <p className="mt-1.5 whitespace-pre-line">{card.support}</p>
-    </details>
+    <ul className="flex flex-wrap items-center gap-1.5" aria-label="공고에서 확인할 조건">
+      {needs.map((n) => (
+        <li key={n} className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[12px] font-medium text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+          확인: {n}
+        </li>
+      ))}
+    </ul>
   );
 }

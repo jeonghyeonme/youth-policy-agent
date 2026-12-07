@@ -3,26 +3,31 @@
 // 외부 호출(정책 조회, LLM)은 인자로 받는다. 테스트는 가짜를 넣는다.
 import { LlmError, RateLimitError } from "../llm/client.ts";
 import type { ChatJson } from "../llm/client.ts";
+import { DbError } from "../db/read.ts";
+import type { SimilarQuery } from "../db/read.ts";
 import { estimateTokens, judge, judgeMessages } from "../llm/judge.ts";
 import type { Answered, Judgement } from "../llm/judge.ts";
 import { extractConditions, understand } from "../llm/understand.ts";
+import { MAJOR_NAMES } from "../llm/vocab.ts";
 import type { Conditions } from "../llm/understand.ts";
-import { codeCheck, merge } from "../policy/codeVerdict.ts";
+import { codeCheck, merge, needsInfo } from "../policy/codeVerdict.ts";
 import type { Finding } from "../policy/codeVerdict.ts";
 import { CODE_NAMES } from "../policy/codes.ts";
 import { dedupe, passesFilter } from "../policy/filter.ts";
 import { NATIONWIDE_PROBE, regionName } from "../policy/regions.ts";
-import { TOP_N, top } from "../policy/rank.ts";
+import { TOP_N, top, usefulTerms } from "../policy/rank.ts";
 import type { Policy, Profile as PolicyProfile } from "../policy/types.ts";
 import type { PolicyPage, PolicyQuery } from "../sources/youthcenter.ts";
-import type { Card, ChatRequest, ChatResponse, FollowUp, Profile, Sensitive } from "./types.ts";
+import type { Card, ChatRequest, ChatResponse, FollowUp, OtherPolicy, Profile, Sensitive } from "./types.ts";
 
 export type Deps = {
   chat: ChatJson;
   fetchPolicies: (query: PolicyQuery) => Promise<PolicyPage>;
+  /** 유사 검색(D25). 있으면 분야와 상관없이 LLM이 뽑은 단어로 더 찾아 후보에 합친다. 없으면 지금 방식만 쓴다 */
+  similarPolicies?: (query: SimilarQuery) => Promise<PolicyPage>;
   today: Date;
-  /** 평가 스크립트용. 필터를 통과한 정책 전체와 판정에 넘긴 정책을 받는다. 응답 형식(D14)은 바꾸지 않는다. */
-  trace?: (t: { matched: Policy[]; picked: Policy[] }) => void;
+  /** 평가 스크립트용. 필터를 통과한 정책 전체, 판정에 넘긴 정책, 유사 검색으로만 들어온 정책 번호를 받는다. 응답 형식(D14)은 바꾸지 않는다. */
+  trace?: (t: { matched: Policy[]; picked: Policy[]; similar?: string[] }) => void;
 };
 
 /** 판정 프롬프트 입력 토큰 상한. 분당 8,000토큰 가정에서 출력·이해 단계 몫을 남긴다(D9, groq-models.md). */
@@ -31,7 +36,7 @@ export const JUDGE_INPUT_BUDGET = 4_500;
 /** 좁힌 요청의 결과가 이보다 적으면 넓혀서 합친다. 순위가 키워드 일치를 앞에 두므로 좁힌 결과가 위에 남는다(D9) */
 export const WIDEN_BELOW = 5;
 
-const toPolicyProfile = (p: Profile): PolicyProfile => ({
+export const toPolicyProfile = (p: Profile): PolicyProfile => ({
   age: p.age,
   region: p.sggCode,
   job: p.job,
@@ -52,6 +57,19 @@ export const mergeProfile = (before: Profile, found: Profile): Profile => {
  */
 const zipOf = (p: Profile): string => p.sggCode ?? NATIONWIDE_PROBE[0];
 
+const NONE: PolicyPage = { total: 0, policies: [] };
+
+const similarOrSkip = async (deps: Deps, allTerms: string[], zipCd: string): Promise<PolicyPage> => {
+  const terms = usefulTerms(allTerms);
+  if (!deps.similarPolicies || terms.length === 0) return NONE;
+  try {
+    return await deps.similarPolicies({ terms, zipCd });
+  } catch (e) {
+    if (!(e instanceof DbError)) throw e;
+    return NONE;
+  }
+};
+
 const MISSING: Judgement = { verdict: "확인 필요", reason: "판정 결과를 받지 못했다", askUser: null };
 
 /**
@@ -68,7 +86,18 @@ const judgeOrSkip = async (...args: Parameters<typeof judge>): Promise<{ judged:
   }
 };
 
-const toCard = (p: Policy, f: Finding): Card => ({
+/** 접는 목록에 보낼 나머지 후보 수 상한. 응답 크기를 묶어 둔다(log/061) */
+export const OTHERS_MAX = 30;
+
+/** LLM만 "확인 필요"라 하고 코드로 짚을 조건이 없으면 "세부 요건"(log/061) */
+const cardNeeds = (p: Policy, f: Finding, pp: PolicyProfile): string[] => {
+  const needs = needsInfo(p, pp);
+  return f.verdict === "확인 필요" && needs.length === 0 ? ["세부 요건"] : needs;
+};
+
+const toOther = (p: Policy, pp: PolicyProfile): OtherPolicy => ({ id: p.id, name: p.name, operator: p.operator, applyEnd: ymd(p.applyEnd), url: p.url, needs: needsInfo(p, pp) });
+
+const toCard = (p: Policy, f: Finding, pp: PolicyProfile): Card => ({
   id: p.id,
   name: p.name,
   operator: p.operator,
@@ -79,6 +108,7 @@ const toCard = (p: Policy, f: Finding): Card => ({
   askUser: f.askUser,
   applyEnd: ymd(p.applyEnd),
   url: p.url,
+  needs: cardNeeds(p, f, pp),
 });
 
 const ymd = (d: Date | null): string | null =>
@@ -111,7 +141,7 @@ export const missingInfo = (p: Profile): string[] =>
   ].filter((x): x is string => Boolean(x));
 
 const respond = (
-  base: Pick<ChatResponse, "query" | "matched" | "cards" | "more">,
+  base: Pick<ChatResponse, "query" | "matched" | "cards" | "more" | "others">,
   profile: Profile,
   sensitive: Sensitive[],
   failed: boolean,
@@ -141,19 +171,35 @@ export const answer = async (req: ChatRequest, deps: Deps): Promise<ChatResponse
     matched = dedupe([...matched, ...filterPage(await deps.fetchPolicies(base)).filter((p) => !seen.has(p.id))]);
   }
 
-  // 3단계: 순위 상위 N건. 판정 프롬프트가 예산을 넘으면 뒤에서부터 줄인다.
-  let picked = top(matched, pp, u.terms, u.keyword, TOP_N);
+  // 2단계(D25): 중분류·키워드 필터 밖에서 LLM이 뽑은 단어와 닮은 정책을 더 가져와 합친다. 부가 기능이라 실패하면 지금 후보만으로 답한다.
+  // 평가(log/057)에서 다른 분야 정책이 들어와 정답을 밀어내서, 같은 대분류만 받고 순위는 분야로 찾은 후보 뒤에 둔다(PM 결정 2026-12-07).
+  const similar = await similarOrSkip(deps, u.terms, base.zipCd!);
+  const majorNames: readonly string[] = MAJOR_NAMES[u.major];
+  const seen = new Set(matched.map((p) => p.id));
+  const added = filterPage(similar).filter((p) => !seen.has(p.id) && p.majors.some((m) => majorNames.includes(m)));
+  const addedIds = new Set(added.map((p) => p.id));
+  matched = dedupe([...matched, ...added]);
+  const fromSimilar = matched.filter((p) => addedIds.has(p.id));
+  const fromCategory = matched.filter((p) => !addedIds.has(p.id));
+
+  // 3단계: 순위 상위 N건. 유사 검색으로만 들어온 정책은 분야로 찾은 후보가 모자랄 때만 채운다.
+  // 판정 프롬프트가 예산을 넘으면 뒤에서부터 줄인다.
+  let picked = [...top(fromCategory, pp, u.terms, u.keyword, TOP_N), ...top(fromSimilar, pp, u.terms, u.keyword, TOP_N)].slice(0, TOP_N);
   while (picked.length > 1 && estimateTokens(judgeMessages(profile, picked, undefined, deps.today)) > JUDGE_INPUT_BUDGET) {
     picked = picked.slice(0, -1);
   }
 
-  deps.trace?.({ matched, picked });
+  deps.trace?.({ matched, picked, similar: fromSimilar.map((p) => p.id) });
 
   const { judged, failed } = picked.length > 0 ? await judgeOrSkip(profile, picked, deps.chat, undefined, deps.today) : { judged: new Map<string, Judgement>(), failed: false };
-  const cards = picked.map((p) => toCard(p, merge(codeCheck(p, pp), judged.get(p.id) ?? MISSING)));
+  const cards = picked.map((p) => toCard(p, merge(codeCheck(p, pp), judged.get(p.id) ?? MISSING), pp));
+  // 판정하지 않은 나머지(log/061): 코드로 확실히 안 맞는("불가") 정책은 빼고 순위순으로
+  const pickedIds = new Set(picked.map((p) => p.id));
+  const rest = matched.filter((p) => !pickedIds.has(p.id) && codeCheck(p, pp)?.verdict !== "불가");
+  const others = top(rest, pp, u.terms, u.keyword, OTHERS_MAX).map((p) => toOther(p, pp));
 
   return respond(
-    { query: { major: u.major, minor: u.minor, keyword: u.keyword, terms: u.terms }, matched: matched.length, cards, more: matched.length - cards.length },
+    { query: { major: u.major, minor: u.minor, keyword: u.keyword, terms: u.terms }, matched: matched.length, cards, more: matched.length - cards.length, others },
     profile,
     u.sensitive,
     failed,
@@ -199,7 +245,7 @@ export const reJudge = async (req: ChatRequest & { followUp: FollowUp }, deps: D
   const { judged, failed } = toJudge.length > 0 ? await judgeOrSkip(profile, toJudge, deps.chat, answered, deps.today) : { judged: new Map<string, Judgement>(), failed: false };
   const cards = policies.map((p) => {
     const { code } = resolved.get(p.id)!;
-    return toCard(p, code?.verdict === "불가" ? code : merge(code, judged.get(p.id) ?? MISSING));
+    return toCard(p, code?.verdict === "불가" ? code : merge(code, judged.get(p.id) ?? MISSING), pp);
   });
-  return respond({ query: { ...query, terms: [] }, matched: cards.length, cards, more: 0 }, profile, found.sensitive, failed);
+  return respond({ query: { ...query, terms: [] }, matched: cards.length, cards, more: 0, others: [] }, profile, found.sensitive, failed);
 };

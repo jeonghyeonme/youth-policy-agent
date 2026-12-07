@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeUrl, parsePolicy, parseResponse } from "../sources/youthcenter.ts";
 import { readExperiment, readSample, SAMPLE_DAY } from "../test/fixtures.ts";
-import { codeCheck, codeVerdict, combine } from "./codeVerdict.ts";
+import { codeCheck, codeVerdict, combine, needsInfo } from "./codeVerdict.ts";
 import { dedupe, passesFilter } from "./filter.ts";
 import { top } from "./rank.ts";
 import type { Profile, Verdict } from "./types.ts";
@@ -112,4 +112,16 @@ test("Q4 혼합 판정: 서버 코드 판정 + 저장된 Groq 판정이 정답�
   }
   assert.equal(correct, 8);
   assert.equal(unsafe, 0);
+});
+
+test("더 확인할 조건 라벨(log/061): 정책에 나이·학력·취업 제한이 있는데 값을 모르면 붙이고, 알면 안 붙인다. 특화 요건은 '대상: …'", () => {
+  const p = parsePolicy({ sprtTrgtAgeLmtYn: "N", sprtTrgtMinAge: "19", sprtTrgtMaxAge: "34", schoolCd: "0049005,0049006", jobCd: "0013003", mrgSttsCd: "0055003", sbizCd: "0014002" });
+  const empty = needsInfo(p, {});
+  assert.deepEqual(empty.slice(0, 3), ["나이", "학력", "취업 상태"]);
+  assert.match(empty[3], /^대상: /);
+  assert.deepEqual(needsInfo(p, { age: 26, school: "0049005", job: UNEMPLOYED, special: ["0014002"] }), []);
+  const open = parsePolicy({ sprtTrgtAgeLmtYn: "Y", sprtTrgtMinAge: "0", sprtTrgtMaxAge: "0", schoolCd: "0049010", jobCd: "0013010", mrgSttsCd: "0055003", sbizCd: "0014010" });
+  assert.deepEqual(needsInfo(open, {}), [], "제한 없는 정책에는 라벨이 없다");
+  const highSchoolOnly = parsePolicy({ schoolCd: "0049004", jobCd: "0013010", mrgSttsCd: "0055003", sbizCd: "0014010" });
+  assert.deepEqual(needsInfo(highSchoolOnly, { school: "0049007" }), ["학력"], "대졸자에게 '고교 졸업' 요건은 공고 확인");
 });

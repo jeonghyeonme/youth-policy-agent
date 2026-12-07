@@ -78,7 +78,12 @@ export type Card = {
   /** 신청 종료일 YYYY-MM-DD. 상시면 null */
   applyEnd: string | null;
   url: string;
+  /** 공고에서 더 확인할 조건 이름("나이", "학력", "대상: 여성" 등). 서버 규칙으로 만든다(log/061). LLM만 확인 필요라 한 것은 "세부 요건" */
+  needs: string[];
 };
+
+/** 판정하지 않은 나머지 후보(log/061). 코드로 확실히 안 맞는 정책은 뺐다 */
+export type OtherPolicy = Pick<Card, "id" | "name" | "operator" | "applyEnd" | "url" | "needs">;
 
 export type ChatResponse = {
   /** ok: 판정했다. cannot_judge: 찾은 정책이 없거나 판정 단계가 실패해 판단할 수 없었다(D24 C) */
@@ -100,4 +105,6 @@ export type ChatResponse = {
   cards: Card[];
   /** 카드로 보여 주지 않은 나머지 수 */
   more: number;
+  /** 판정하지 않은 나머지 후보, 순위순 최대 OTHERS_MAX건(log/061). 화면은 접는 목록으로 보여 준다 */
+  others: OtherPolicy[];
 };

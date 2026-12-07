@@ -3,7 +3,7 @@
 // 요청 본문(질문·선택값)과 외부 응답 내용을 로그에 남기지 않는다(AGENTS.md "개인정보", D10). 실패는 종류만 남긴다(T10).
 import { answer, reJudge } from "../../../lib/chat/answer.ts";
 import { BadRequest, parseChatRequest } from "../../../lib/chat/validate.ts";
-import { chatJson, LlmError, llmFromEnv, RateLimitError } from "../../../lib/llm/client.ts";
+import { chatJson, fallbackFromEnv, LlmError, llmFromEnv, RateLimitError, withFallback } from "../../../lib/llm/client.ts";
 import { UnderstandError } from "../../../lib/llm/understand.ts";
 import { DbError } from "../../../lib/db/read.ts";
 import { policySourceFromEnv } from "../../../lib/sources/policies.ts";
@@ -36,7 +36,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const deps = { chat: chatJson(llm), fetchPolicies: source.fetch, today: new Date() };
+    // 기본 업체 한도에 걸리면 Groq로 넘긴다(log/063). 업체 이름만 남긴다
+    const fallback = fallbackFromEnv(process.env);
+    const chat = withFallback(chatJson(llm), fallback && chatJson(fallback), () => console.warn("llm fallback:", llm.provider.id, "→ groq"));
+    const deps = { chat, fetchPolicies: source.fetch, similarPolicies: source.similar, today: new Date() };
     const { followUp } = req;
     const result = followUp ? await reJudge({ ...req, followUp }, deps) : await answer(req, deps);
     return Response.json(result);

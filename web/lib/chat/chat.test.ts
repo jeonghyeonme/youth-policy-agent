@@ -1,14 +1,16 @@
 // 질문 한 턴을 가짜 Groq와 저장 샘플로 돌린다. API·Groq를 부르지 않는다.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answer, describeConditions, JUDGE_INPUT_BUDGET, mergeProfile, reJudge } from "./answer.ts";
+import { answer, describeConditions, JUDGE_INPUT_BUDGET, mergeProfile, reJudge, toPolicyProfile } from "./answer.ts";
 import type { Deps } from "./answer.ts";
 import { BadRequest, parseChatRequest } from "./validate.ts";
 import type { ChatRequest } from "./types.ts";
+import { DbError } from "../db/read.ts";
 import { LlmError } from "../llm/client.ts";
 import type { ChatJson, Message } from "../llm/client.ts";
 import { estimateTokens, judgeMessages, parseJudgements } from "../llm/judge.ts";
 import { parseUnderstanding } from "../llm/understand.ts";
+import { codeCheck } from "../policy/codeVerdict.ts";
 import { medianIncomeTable } from "../policy/medianIncome.ts";
 import { isNationwide } from "../policy/regions.ts";
 import { parseResponse } from "../sources/youthcenter.ts";
@@ -51,6 +53,16 @@ test("질문 A 한 턴: 키워드로 좁혀 11건이 남고, 상위 5건 카드�
   assert.equal(res.matched, 11);
   assert.equal(res.cards.length, 5);
   assert.equal(res.more, 6);
+  // 나머지 목록(log/061): 카드와 겹치지 않고, 코드로 확실히 안 맞는 정책은 빠지며, 라벨이 붙는다
+  const cardIds = new Set(res.cards.map((c) => c.id));
+  const byId = new Map(subsidyPage.policies.map((p) => [p.id, p]));
+  assert.ok(res.others.length > 0 && res.others.length <= res.more);
+  for (const o of res.others) {
+    assert.ok(!cardIds.has(o.id), o.name);
+    assert.notEqual(codeCheck(byId.get(o.id)!, toPolicyProfile(res.profile))?.verdict, "불가", o.name);
+    assert.ok(Array.isArray(o.needs));
+  }
+  for (const c of res.cards) assert.ok(c.verdict !== "확인 필요" || c.needs.length > 0, `확인 필요 카드에는 라벨이 있다: ${c.name}`);
   assert.deepEqual(res.query, { major: "일자리", minor: null, keyword: "보조금", terms: ["지원금", "보조금", "수당"] });
 });
 
@@ -162,7 +174,7 @@ test("요청 검증: 형식이 틀리면 400으로 돌려보낼 오류를 낸다
   }
 });
 
-test("trace는 필터 통과 정책 전체와 판정에 넘긴 정책을 알려 주고, 응답 형식은 그대로다 (평가 세트용)", async () => {
+test("trace는 필터 통과 정책 전체와 판정에 넘긴 정책을 알려 주고, 응답 형식은 정해진 필드만 가진다(평가 세트용, others는 log/061)", async () => {
   const { chat } = fakeChat({ major: "일자리", minor: null, keyword: "보조금", terms: ["지원금"] });
   let seen: { matched: { id: string }[]; picked: { id: string }[] } | null = null;
   const res = await answer(REQ_A, { ...deps(chat, () => subsidyPage), trace: (t) => (seen = t) });
@@ -170,7 +182,7 @@ test("trace는 필터 통과 정책 전체와 판정에 넘긴 정책을 알려 
   const t = seen as { matched: { id: string }[]; picked: { id: string }[] };
   assert.equal(t.matched.length, res.matched);
   assert.deepEqual(t.picked.map((p) => p.id), res.cards.map((c) => c.id));
-  assert.deepEqual(Object.keys(res).sort(), ["askMore", "cards", "conditions", "matched", "more", "profile", "query", "regionScope", "sensitive", "status"]);
+  assert.deepEqual(Object.keys(res).sort(), ["askMore", "cards", "conditions", "matched", "more", "others", "profile", "query", "regionScope", "sensitive", "status"]);
 });
 
 // 이어지는 대화(D21): 확인 질문에 답하면 그 정책만 다시 판정한다
@@ -406,4 +418,67 @@ test("D24 요청 검증: 조건은 모두 선택이고, 있으면 형식을 본�
   const onlyExtra = parseChatRequest({ question: "질문", profile: {}, followUp: { query: SUBSIDY_QUERY, policyIds: ["R1", "R1"], answers: [], extra: " 혼자 살아요 " } });
   assert.deepEqual(onlyExtra.followUp, { query: SUBSIDY_QUERY, policyIds: ["R1"], answers: [], extra: "혼자 살아요" });
   assert.throws(() => parseChatRequest({ question: "질문", profile: {}, followUp: { query: SUBSIDY_QUERY, policyIds: ["R1"], answers: [] } }), BadRequest);
+});
+
+// 유사 검색(D25, T16): 분야 필터 밖에서 LLM이 뽑은 단어로 더 찾아 합친다
+const B_PAGE = parseResponse(readSample("youthcenter/B_list.json"));
+
+test("유사 검색: 같은 대분류만 후보에 합치고 중복은 하나로, 요청에는 단어와 시군구 코드만 간다", async () => {
+  const sims: unknown[] = [];
+  const { chat } = fakeChat({ major: "일자리", keyword: "보조금", terms: ["지원금", "월세", "지원"] });
+  let seen: { matched: { id: string }[]; similar?: string[] } | null = null;
+  const rent = B_PAGE.policies.find((p) => p.name === "2026 청년 월세 지원")!;
+  const sameMajor = { ...rent, id: "SIM_JOB", name: "유사 검색 일자리 정책", majors: ["일자리"] };
+  const otherMajor = { ...rent, id: "SIM_HOUSE", name: "유사 검색 주거 정책", majors: ["주거"] };
+  // 지금 방식으로도 나오는 정책(카드 1위)을 유사 검색이 또 돌려주는 경우
+  const base = await answer(REQ_A, deps(fakeChat({ major: "일자리", keyword: "보조금", terms: ["지원금", "월세"] }).chat, () => subsidyPage));
+  const dup = subsidyPage.policies.find((p) => p.id === base.cards[0].id)!;
+  const res = await answer(REQ_A, {
+    ...deps(chat, () => subsidyPage),
+    similarPolicies: async (q) => {
+      sims.push(q);
+      return { total: 3, policies: [sameMajor, otherMajor, dup] };
+    },
+    trace: (t) => (seen = t),
+  });
+  assert.deepEqual(sims, [{ terms: ["지원금", "월세"], zipCd: "11110" }], "흔한 단어(지원)는 보내지 않는다");
+  const t = seen as unknown as { matched: { id: string }[]; similar: string[] };
+  assert.deepEqual(t.similar, ["SIM_JOB"], "다른 대분류(주거)는 받지 않는다");
+  assert.equal(t.matched.filter((p) => p.id === dup.id).length, 1);
+  assert.equal(res.matched, 12);
+  // 분야로 찾은 후보가 5건 이상이면 유사 검색 정책은 카드에 나오지 않는다(순위 맨 뒤)
+  assert.deepEqual(res.cards.map((c) => c.id), base.cards.map((c) => c.id));
+});
+
+test("유사 검색: 분야로 찾은 후보가 모자랄 때만 빈자리를 채운다", async () => {
+  const rent = B_PAGE.policies.find((p) => p.name === "2026 청년 월세 지원")!;
+  const sameMajor = { ...rent, id: "SIM_JOB", name: "월세 지원금 일자리 정책", majors: ["일자리"] };
+  const few = { total: 2, policies: subsidyPage.policies.filter((p) => p.name.includes("취업날개") || p.name.includes("응시료")) };
+  const res = await answer(REQ_A, {
+    ...deps(fakeChat({ major: "일자리", terms: ["월세", "지원금"] }).chat, () => few),
+    similarPolicies: async () => ({ total: 1, policies: [sameMajor] }),
+  });
+  assert.deepEqual(res.cards.map((c) => c.id).slice(-1), ["SIM_JOB"], "유사 검색 정책이 단어가 더 맞아도 뒤에 온다");
+  assert.equal(res.cards.filter((c) => c.id === "SIM_JOB").length, 1);
+  assert.ok(res.cards.length > 1 && res.cards.length < 5, "분야 후보가 모자란 경우다");
+});
+
+test("유사 검색: 꺼져 있거나 쓸 단어가 없으면(흔한 단어만) 부르지 않고, 실패하면 지금 후보만으로 답한다", async () => {
+  let called = 0;
+  const similarPolicies = async () => {
+    called += 1;
+    return { total: 0, policies: [] };
+  };
+  await answer(REQ_A, { ...deps(fakeChat({ major: "일자리", keyword: "보조금", terms: [] }).chat, () => subsidyPage), similarPolicies });
+  await answer(REQ_A, { ...deps(fakeChat({ major: "일자리", keyword: "보조금", terms: ["청년", "지원"] }).chat, () => subsidyPage), similarPolicies });
+  assert.equal(called, 0);
+  const off = await answer(REQ_A, deps(fakeChat({ major: "일자리", keyword: "보조금", terms: ["지원금"] }).chat, () => subsidyPage));
+  const broken = await answer(REQ_A, {
+    ...deps(fakeChat({ major: "일자리", keyword: "보조금", terms: ["지원금"] }).chat, () => subsidyPage),
+    similarPolicies: async () => {
+      throw new DbError("유사 검색 HTTP 404");
+    },
+  });
+  assert.equal(broken.status, "ok");
+  assert.deepEqual(broken.cards.map((c) => c.id), off.cards.map((c) => c.id));
 });

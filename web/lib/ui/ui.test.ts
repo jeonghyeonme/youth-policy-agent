@@ -99,7 +99,7 @@ test("답이 너무 늦으면 기다리지 않고 시간 초과 안내를 보여
 });
 
 const card = (id: string, verdict: Card["verdict"], askUser: string | null = null): Card => ({
-  id, name: id, operator: "", support: "", recommend: verdict === "가능", verdict, reason: "", askUser, applyEnd: null, url: "",
+  id, name: id, operator: "", support: "", recommend: verdict === "가능", verdict, reason: "", askUser, applyEnd: null, url: "", needs: [],
 });
 const DATA: ChatResponse = {
   status: "ok",
@@ -112,6 +112,7 @@ const DATA: ChatResponse = {
   matched: 3,
   cards: [card("R1", "가능"), card("R2", "확인 필요", "여성인가요?"), card("R3", "확인 필요", "농업인인가요?"), card("R4", "불가")],
   more: 0,
+  others: [],
 };
 
 test("D24 한 턴이 성공하면 서버가 돌려준 조건·분류로 바꾸고, 실패하면 앞 조건을 그대로 둔다", () => {

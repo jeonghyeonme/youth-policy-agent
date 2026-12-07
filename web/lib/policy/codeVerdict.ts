@@ -57,6 +57,24 @@ export const codeCheck = (p: Policy, profile: Profile): Finding | null => {
   return unknown;
 };
 
+/**
+ * 공고에서 더 확인해야 할 조건 이름(log/061, PM 2026-12-08 "서버 규칙으로"). 정책에 코드 제한이 있는데 사용자 값을 모르면 붙인다.
+ * 사는 곳은 넣지 않는다: 모르면 전국 정책만 찾아서 지역 제한이 남지 않는다. 소득은 서술형이라 코드로 알 수 없어 넣지 않는다.
+ */
+export const needsInfo = (p: Policy, profile: Profile): string[] => {
+  const needs: string[] = [];
+  if (p.age !== null && profile.age === undefined) needs.push("나이");
+  for (const { field, any, key, label } of LISTS) {
+    const codes = p[field];
+    if (codes.length === 0 || codes.includes(any)) continue;
+    const value = profile[key];
+    if (value === undefined || (key === "school" && !codes.includes(value) && schoolGap(codes, value) === "확인 필요")) needs.push(label);
+  }
+  const special = p.specialCodes.filter((c) => c !== ANY.special);
+  if (special.length > 0 && !special.some((c) => profile.special?.includes(c))) needs.push(`대상: ${names(special)}`);
+  return needs;
+};
+
 export const codeVerdict = (p: Policy, profile: Profile): Verdict | null => codeCheck(p, profile)?.verdict ?? null;
 
 /** 서버 판정이 LLM 판정보다 앞선다. 서버가 판정을 바꿀 때는 이유·질문도 서버 것을 쓴다. */
