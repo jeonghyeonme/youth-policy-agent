@@ -4,13 +4,18 @@
 import { answer, reJudge } from "../../../lib/chat/answer.ts";
 import { BadRequest, parseChatRequest } from "../../../lib/chat/validate.ts";
 import { chatJson, fallbackFromEnv, LlmError, llmFromEnv, RateLimitError, withFallback } from "../../../lib/llm/client.ts";
+import type { Judgement } from "../../../lib/llm/judge.ts";
 import { UnderstandError } from "../../../lib/llm/understand.ts";
 import { DbError } from "../../../lib/db/read.ts";
+import { createTtlCache } from "../../../lib/sources/cache.ts";
 import { policySourceFromEnv } from "../../../lib/sources/policies.ts";
 import { PublicApiError } from "../../../lib/sources/youthcenter.ts";
 
 /** 이해·온통청년 2회·판정 시간 초과(25 + 8 + 8 + 25초)를 감안한 상한. Vercel 함수 최대 실행 시간 */
 export const maxDuration = 60;
+
+/** 판정 캐시(log/065): 서버 인스턴스 메모리에만 30분. 키는 해시라 사용자 값이 그대로 남지 않고, 파일·DB·로그에 쓰지 않는다 */
+const judgeCache = createTtlCache<Judgement>(30 * 60_000, 500);
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
 
@@ -39,7 +44,7 @@ export async function POST(request: Request) {
     // 기본 업체 한도에 걸리면 Groq로 넘긴다(log/063). 업체 이름만 남긴다
     const fallback = fallbackFromEnv(process.env);
     const chat = withFallback(chatJson(llm), fallback && chatJson(fallback), () => console.warn("llm fallback:", llm.provider.id, "→ groq"));
-    const deps = { chat, fetchPolicies: source.fetch, similarPolicies: source.similar, today: new Date() };
+    const deps = { chat, fetchPolicies: source.fetch, similarPolicies: source.similar, today: new Date(), judgeCache };
     const { followUp } = req;
     const result = followUp ? await reJudge({ ...req, followUp }, deps) : await answer(req, deps);
     return Response.json(result);

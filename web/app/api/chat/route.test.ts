@@ -32,8 +32,9 @@ const stub = (youth: () => Response | Promise<Response>, llm: (call: number, bod
   }) as typeof fetch;
 };
 
-const post = async (sggCode = PROFILE.sggCode) => {
-  const res = await POST(new Request("http://test/api/chat", { method: "POST", body: JSON.stringify({ question: QUESTION, profile: { ...PROFILE, sggCode } }) }));
+/** 판정은 서버 메모리에 캐시된다(log/065). 판정 자체를 보는 테스트는 age를 바꿔 앞 테스트의 판정을 받지 않게 한다 */
+const post = async (sggCode = PROFILE.sggCode, age = PROFILE.age) => {
+  const res = await POST(new Request("http://test/api/chat", { method: "POST", body: JSON.stringify({ question: QUESTION, profile: { ...PROFILE, sggCode, age } }) }));
   return { status: res.status, body: (await res.json()) as { error?: string; cards?: { verdict: string; reason: string }[] } };
 };
 
@@ -62,6 +63,19 @@ test("정상 응답은 로그를 남기지 않는다", async () => {
   const { status, body } = await post("11140");
   assert.equal(status, 200);
   assert.ok((body.cards ?? []).length > 0);
+  assert.deepEqual(logs, []);
+});
+
+test("같은 조건으로 다시 물으면 판정은 서버 메모리 캐시에서 꺼내고 LLM은 이해 단계만 부른다 (log/065)", async () => {
+  let llmCalls = 0;
+  stub(() => Response.json(SUBSIDY), (n, body) => (++llmCalls, n === 1 ? understood() : allPossible(body)));
+  const first = await post("11140", 33);
+  const judged = llmCalls;
+  assert.ok(judged > 1);
+  stub(() => Response.json(SUBSIDY), (n, body) => (++llmCalls, n === 1 ? understood() : allPossible(body)));
+  const second = await post("11140", 33);
+  assert.equal(llmCalls - judged, 1);
+  assert.deepEqual(second.body.cards, first.body.cards);
   assert.deepEqual(logs, []);
 });
 
@@ -113,7 +127,7 @@ test("판정 단계만 실패하면 찾은 정책은 보여 주고, 잘못된 '�
     ["11350", () => Response.json({ choices: [{ message: { content: "판정 못 함" } }] })],
   ] as const) {
     stub(() => Response.json(SUBSIDY), (n) => (n === 1 ? understood() : judgeFails()));
-    const { status, body } = await post(sgg);
+    const { status, body } = await post(sgg, 31);
     assert.equal(status, 200, sgg);
     const cards = body.cards ?? [];
     assert.ok(cards.length > 0);

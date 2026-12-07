@@ -9,10 +9,12 @@ import { DbError } from "../db/read.ts";
 import { LlmError } from "../llm/client.ts";
 import type { ChatJson, Message } from "../llm/client.ts";
 import { estimateTokens, judgeMessages, parseJudgements } from "../llm/judge.ts";
+import type { Judgement } from "../llm/judge.ts";
 import { parseUnderstanding } from "../llm/understand.ts";
 import { codeCheck } from "../policy/codeVerdict.ts";
 import { medianIncomeTable } from "../policy/medianIncome.ts";
 import { isNationwide } from "../policy/regions.ts";
+import { createTtlCache } from "../sources/cache.ts";
 import { parseResponse } from "../sources/youthcenter.ts";
 import type { PolicyQuery } from "../sources/youthcenter.ts";
 import { readSample, SAMPLE_DAY } from "../test/fixtures.ts";
@@ -49,7 +51,9 @@ const deps = (chat: ChatJson, pages: (q: PolicyQuery) => typeof subsidyPage, que
 test("질문 A 한 턴: 키워드로 좁혀 11건이 남고, 상위 5건 카드와 나머지 6건을 돌려준다 (M1, log/050)", async () => {
   const { chat, calls } = fakeChat({ major: "일자리", minor: null, keyword: "보조금", terms: ["지원금", "보조금", "수당"] });
   const res = await answer(REQ_A, deps(chat, () => subsidyPage));
-  assert.equal(calls.length, 2);
+  // 이해 1회 + 판정은 정책마다 1회씩 동시에(log/065). 판정 요청마다 정책은 하나다
+  assert.equal(calls.length, 1 + res.cards.length);
+  for (const m of calls.slice(1)) assert.equal(new Set([...m[1].content.matchAll(/"id":"([^"]+)"/g)].map((x) => x[1])).size, 1);
   assert.equal(res.matched, 11);
   assert.equal(res.cards.length, 5);
   assert.equal(res.more, 6);
@@ -125,7 +129,8 @@ test("이해 단계는 추론 강도를 낮춰(low) 부르고, 판정 단계는 
     return base(messages, options);
   };
   await answer(REQ_A, deps(chat, () => subsidyPage));
-  assert.deepEqual(efforts, ["low", undefined]);
+  assert.deepEqual(efforts, ["low", ...Array(efforts.length - 1).fill(undefined)]);
+  assert.ok(efforts.length > 1);
 });
 
 test("판정 프롬프트는 단체·고용주 요건과 신청자 요건을 구분하라고 한다 (log/029)", () => {
@@ -402,12 +407,39 @@ test("D24 다시 판정: 추가 정보에서 조건을 뽑아 합치고(LLM 1회
     },
     deps(chat, () => subsidyPage),
   );
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3, "조건 뽑기 1회 + 정책마다 판정 1회");
   assert.equal(calls[0][1].content, "홍길동이고 대학 졸업했어요. 혼자 살아요");
   assert.deepEqual(res.profile, { age: 26, job: "0013003", school: "0049007", householdSize: 1 });
   assert.deepEqual(res.sensitive, ["이름"]);
   assert.deepEqual(res.cards.map((c) => [c.id, c.recommend]), [[CARE.id, true], [SKILL.id, true]]);
-  assert.match(calls[1][1].content, /응시 예정인가요\? → 예/);
+  // 확인 답은 그 정책의 판정 요청에만 들어간다
+  const skillCall = calls.slice(1).find((m) => m[1].content.includes(SKILL.id))!;
+  assert.match(skillCall[1].content, /응시 예정인가요\? → 예/);
+  const careCall = calls.slice(1).find((m) => m[1].content.includes(CARE.id))!;
+  assert.doesNotMatch(careCall[1].content, /응시 예정인가요/);
+});
+
+test("판정 캐시(log/065): 같은 조건·같은 정책이면 판정을 다시 부르지 않고, 조건이 다르면 다시 부른다. 실패한 판정은 저장하지 않는다", async () => {
+  const judgeCache = createTtlCache<Judgement>(60_000);
+  const understanding = { major: "일자리", keyword: "보조금", terms: ["지원금"] };
+  const first = fakeChat(understanding);
+  const a = await answer(REQ_A, { ...deps(first.chat, () => subsidyPage), judgeCache });
+  assert.equal(first.calls.length, 1 + a.cards.length);
+  const again = fakeChat(understanding, "불가");
+  const b = await answer(REQ_A, { ...deps(again.chat, () => subsidyPage), judgeCache });
+  assert.equal(again.calls.length, 1, "이해 단계만 부른다");
+  assert.deepEqual(b.cards.map((c) => [c.id, c.verdict]), a.cards.map((c) => [c.id, c.verdict]));
+  const older = fakeChat(understanding);
+  await answer({ ...REQ_A, profile: { ...REQ_A.profile, age: 27 } }, { ...deps(older.chat, () => subsidyPage), judgeCache });
+  assert.ok(older.calls.length > 1, "나이가 다르면 다시 판정한다");
+
+  const blankCache = createTtlCache<Judgement>(60_000);
+  let n = 0;
+  const empty: ChatJson = async () => (++n === 1 ? { json: understanding, usage: null } : { json: { results: [] }, usage: null });
+  await answer(REQ_A, { ...deps(empty, () => subsidyPage), judgeCache: blankCache });
+  const retry = fakeChat(understanding);
+  await answer(REQ_A, { ...deps(retry.chat, () => subsidyPage), judgeCache: blankCache });
+  assert.ok(retry.calls.length > 1, "'판정 결과를 받지 못했다'는 저장하지 않는다");
 });
 
 test("D24 요청 검증: 조건은 모두 선택이고, 있으면 형식을 본다. 다시 판정은 답이나 추가 정보 중 하나가 있어야 한다", () => {

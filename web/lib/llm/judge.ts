@@ -1,10 +1,12 @@
 // D10 2단계: 서술형 자격 조건을 LLM이 판정한다. 실험(judge_experiment.py)의 프롬프트에 log/019의 개선 두 가지를 더했다.
 //  1) "불가"는 신청 주체가 기업·기관이거나 원문이 분명히 배제할 때만. 나머지는 "확인 필요".
 //  2) 중위소득 기준표를 함께 준다(연봉과 비교하지 못하던 문제).
+import { createHash } from "node:crypto";
 import type { Profile } from "../chat/types.ts";
 import { CODE_NAMES } from "../policy/codes.ts";
 import { medianIncomeTable } from "../policy/medianIncome.ts";
 import type { Policy, Verdict } from "../policy/types.ts";
+import type { TtlCache } from "../sources/cache.ts";
 import type { ChatJson, Message } from "./client.ts";
 
 export type Judgement = { verdict: Verdict; reason: string; askUser: string | null };
@@ -92,19 +94,47 @@ export const parseJudgements = (json: unknown, ids: readonly string[]): Map<stri
     });
   }
   for (const id of ids) {
-    if (!byId.has(id)) byId.set(id, { verdict: "확인 필요", reason: "판정 결과를 받지 못했다", askUser: null });
+    if (!byId.has(id)) byId.set(id, { verdict: "확인 필요", reason: NOT_RECEIVED, askUser: null });
   }
   return byId;
 };
 
+const NOT_RECEIVED = "판정 결과를 받지 못했다";
+
+/**
+ * 판정 캐시 키(log/065). 판정에 들어가는 값(날짜, 사용자 정보 문장, 가구원 수, 정책 원문, 그 정책의 확인 답)이 같으면 같은 키다.
+ * 해시만 남기므로 캐시에 사용자 값이 그대로 있지 않다. 프롬프트·모델이 바뀌면 새 배포라 서버 메모리도 새로 시작한다.
+ */
+const cacheKey = (profile: Profile, policy: Policy, answered: Answered | undefined, today: Date | undefined): string =>
+  createHash("sha256")
+    .update(JSON.stringify([today ? ymd(today) : null, describeProfile(profile), profile.householdSize ?? null, policyForLlm(policy), answered?.get(policy.id) ?? null]))
+    .digest("hex");
+
+/**
+ * 정책마다 따로, 동시에 판정한다(log/065). 5건을 한 번에 넣으면 LLM이 긴 답(추론 포함 약 2,500토큰)을 이어 써야 해서
+ * 느리다. 따로 부르면 기다리는 시간은 가장 느린 한 건이다. 하나라도 실패하면 전체가 실패한다(judgeOrSkip이 받는다).
+ * cache가 있으면 같은 입력의 판정을 다시 부르지 않는다. "받지 못했다"는 저장하지 않는다.
+ */
 export const judge = async (
   profile: Profile,
   policies: readonly Policy[],
   chat: ChatJson,
   answered?: Answered,
   today?: Date,
-): Promise<Map<string, Judgement>> =>
-  parseJudgements((await chat(judgeMessages(profile, policies, answered, today))).json, policies.map((p) => p.id));
+  cache?: TtlCache<Judgement>,
+): Promise<Map<string, Judgement>> => {
+  const one = async (p: Policy): Promise<[string, Judgement]> => {
+    const key = cache ? cacheKey(profile, p, answered, today) : null;
+    const hit = key ? cache!.get(key) : undefined;
+    if (hit) return [p.id, hit];
+    const qa = answered?.get(p.id);
+    const own: Answered | undefined = qa ? new Map([[p.id, qa]]) : undefined;
+    const j = parseJudgements((await chat(judgeMessages(profile, [p], own, today))).json, [p.id]).get(p.id)!;
+    if (key && j.reason !== NOT_RECEIVED) cache!.set(key, j);
+    return [p.id, j];
+  };
+  return new Map(await Promise.all(policies.map(one)));
+};
 
 /** 프롬프트 토큰 대략값. 실측 o200k 기준 한국어 1글자 0.46~0.66토큰(log/012). 넉넉히 0.7로 센다. */
 export const estimateTokens = (messages: readonly Message[]): number =>

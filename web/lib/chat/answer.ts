@@ -17,6 +17,7 @@ import { dedupe, passesFilter } from "../policy/filter.ts";
 import { NATIONWIDE_PROBE, regionName } from "../policy/regions.ts";
 import { TOP_N, top, usefulTerms } from "../policy/rank.ts";
 import type { Policy, Profile as PolicyProfile } from "../policy/types.ts";
+import type { TtlCache } from "../sources/cache.ts";
 import type { PolicyPage, PolicyQuery } from "../sources/youthcenter.ts";
 import type { Card, ChatRequest, ChatResponse, FollowUp, OtherPolicy, Profile, Sensitive } from "./types.ts";
 
@@ -26,6 +27,8 @@ export type Deps = {
   /** 유사 검색(D25). 있으면 분야와 상관없이 LLM이 뽑은 단어로 더 찾아 후보에 합친다. 없으면 지금 방식만 쓴다 */
   similarPolicies?: (query: SimilarQuery) => Promise<PolicyPage>;
   today: Date;
+  /** 판정 캐시(log/065). 서버(route)가 인스턴스 하나에 하나를 둔다. 없으면 매번 판정한다(테스트·평가) */
+  judgeCache?: TtlCache<Judgement>;
   /** 평가 스크립트용. 필터를 통과한 정책 전체, 판정에 넘긴 정책, 유사 검색으로만 들어온 정책 번호를 받는다. 응답 형식(D14)은 바꾸지 않는다. */
   trace?: (t: { matched: Policy[]; picked: Policy[]; similar?: string[] }) => void;
 };
@@ -191,7 +194,7 @@ export const answer = async (req: ChatRequest, deps: Deps): Promise<ChatResponse
 
   deps.trace?.({ matched, picked, similar: fromSimilar.map((p) => p.id) });
 
-  const { judged, failed } = picked.length > 0 ? await judgeOrSkip(profile, picked, deps.chat, undefined, deps.today) : { judged: new Map<string, Judgement>(), failed: false };
+  const { judged, failed } = picked.length > 0 ? await judgeOrSkip(profile, picked, deps.chat, undefined, deps.today, deps.judgeCache) : { judged: new Map<string, Judgement>(), failed: false };
   const cards = picked.map((p) => toCard(p, merge(codeCheck(p, pp), judged.get(p.id) ?? MISSING), pp));
   // 판정하지 않은 나머지(log/061): 코드로 확실히 안 맞는("불가") 정책은 빼고 순위순으로
   const pickedIds = new Set(picked.map((p) => p.id));
@@ -242,7 +245,7 @@ export const reJudge = async (req: ChatRequest & { followUp: FollowUp }, deps: D
   const answered: Answered = new Map(toJudge.map((p) => [p.id, resolved.get(p.id)!.rest.map(({ question, answer }) => ({ question, answer }))]));
   deps.trace?.({ matched: policies, picked: toJudge });
 
-  const { judged, failed } = toJudge.length > 0 ? await judgeOrSkip(profile, toJudge, deps.chat, answered, deps.today) : { judged: new Map<string, Judgement>(), failed: false };
+  const { judged, failed } = toJudge.length > 0 ? await judgeOrSkip(profile, toJudge, deps.chat, answered, deps.today, deps.judgeCache) : { judged: new Map<string, Judgement>(), failed: false };
   const cards = policies.map((p) => {
     const { code } = resolved.get(p.id)!;
     return toCard(p, code?.verdict === "불가" ? code : merge(code, judged.get(p.id) ?? MISSING), pp);
