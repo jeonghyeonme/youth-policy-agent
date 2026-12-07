@@ -7,6 +7,7 @@ import { readSample } from "../test/fixtures.ts";
 import { AGES, HOUSEHOLDS, HOUSINGS, INCOMES, JOBS, MARITAL, REGIONS, SCHOOLS } from "./options.ts";
 import type { Card, ChatResponse } from "../chat/types.ts";
 import { stagesAt } from "./progress.ts";
+import { redact } from "./redact.ts";
 import { followUpRequest, sendChat } from "./send.ts";
 import { addTurn, EMPTY, KEY, load, parseSaved, save } from "./session.ts";
 import type { Saved } from "./session.ts";
@@ -143,4 +144,26 @@ test("기다리는 동안 단계는 시간 순서대로 하나씩 넘어가고, 
   assert.deepEqual(states(0), ["now", "next", "next"]);
   assert.equal(stagesAt(3_500).find((s) => s.state === "now")?.label, "정책 찾기");
   assert.deepEqual(states(60_000), ["done", "done", "now"]);
+});
+
+test("보내기 전 가리기(log/070): 주민번호·전화·이메일·금액·상세 주소는 가리고, 나이·지역·가구원 수는 둔다", () => {
+  const cases: [string, string, string[]][] = [
+    ["연봉 2,800만원 받는 26살", "연봉 [소득 금액] 받는 26살", ["소득 금액"]],
+    ["월급 180만원, 1억 2천만원, 3천만 원, 2500000원", "월급 [소득 금액], [소득 금액], [소득 금액], [소득 금액]", ["소득 금액"]],
+    ["주민번호 980101-1234567, 연락처 010-1234-5678", "주민번호 [주민등록번호], 연락처 [전화번호]", ["주민등록번호", "전화번호"]],
+    ["메일 a.b@x.co.kr", "메일 [이메일]", ["이메일"]],
+    ["서울 마포구 망원동 123-4에 살아요", "서울 마포구 [상세 주소]에 살아요", ["상세 주소"]],
+    ["월드컵로 25, 101동 1203호", "[상세 주소], [상세 주소]", ["상세 주소"]],
+  ];
+  for (const [q, text, removed] of cases) assert.deepEqual(redact(q), { text, removed }, q);
+  const keep = "부산 사는 29살, 망원동에 살아요. 3인 가구, 2026년, 34세, 만 26세";
+  assert.deepEqual(redact(keep), { text: keep, removed: [] });
+});
+
+test("가린 종류는 저장된 대화에 남고(값은 없음), 다시 읽어도 유지된다", () => {
+  const { text, removed } = redact("연락처 010-1234-5678, 27살 취준생");
+  const saved = addTurn(EMPTY, { question: text, removed, result: { ok: false, message: "x" } });
+  const raw = JSON.stringify(saved);
+  assert.ok(!raw.includes("010-1234-5678"));
+  assert.deepEqual(parseSaved(raw).turns[0].removed, ["전화번호"]);
 });
