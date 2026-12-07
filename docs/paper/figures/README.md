@@ -10,9 +10,9 @@
 | --- | --- | --- | --- |
 | `fig1-policy-funnel.png` (`.svg`) | 단 폭 81.5 × 45mm, 600dpi, 글자 8pt | I. 서론(배경) | 그림 1. 26세·서울 마포구·미취업자 조건으로 좁혀지는 청년 정책 수 (온통청년 3,999건 기준) |
 | `fig2a-steps.png` (`.svg`) | 단 폭 81.5 × 55.5mm, 약 600dpi, 글자 8~9pt | II. 설계 | (a) 처리 단계 |
-| `fig2b-constraints.png` (`.svg`) | 단 폭 81.5 × 46.5mm, 약 600dpi, 글자 8pt | II. 설계 | (b) 단계별 제약 → 대응 — 묶음 캡션: 그림 2. 에이전트 단계와 단계별 제약 → 대응 (점선: 확인 응답 후 재판정) |
+| `fig2b-constraints.png` (`.svg`) | 단 폭 81.5 × 46.5mm, 약 600dpi, 글자 8pt | II. 설계 | (b) 단계별 제약 → 대응 — 묶음 캡션: 그림 2. 에이전트 단계와 단계별 제약 → 대응 (점선: 이어 묻기). v8에서 D24 구조로 고침(log/064) |
 | `fig2-architecture.png` (`.svg`) | (참고용) 전폭 168 × 72mm | - | 두 단을 모두 차지해 양식에서 빈 공간이 생겨 (a)·(b)로 나눴다. 논문에는 쓰지 않는다 |
-| `fig3-screen.png` | 단 폭 81.5 × 52mm, 약 600dpi, 글자 7.1~8.9pt | III. 구현 | 그림 3. "확인 필요" 판정 카드와 확인 질문 |
+| `fig3-screen.png` | 단 폭 81.5 × 52mm, 약 600dpi, 글자 7.1~8.9pt | III. 구현 | 그림 3. 확인할 조건이 표시된 정책 카드 (v8, log/064) |
 | `fig3-screen-full.png` | (참고용) | - | 처음 만든 820px 전체 화면. 논문에는 쓰지 않는다 |
 
 ## 그림 1 — 수치 출처
@@ -29,11 +29,11 @@
 
 | 행 | 근거 |
 | --- | --- |
-| ① 질문 이해 | `lib/llm/understand.ts` — LLM에 질문 문장만 보낸다. 결과 분류·키워드는 코드정의서 목록으로 다시 검증해 목록 밖이면 버린다(`understand.ts`, `vocab.ts`). 공공 API에 문장을 보내지 않는 것은 [개인정보 점검표](../../reference/privacy-check.md) |
+| ① 질문 이해 | `lib/llm/understand.ts` — LLM에 질문 문장만 보낸다. 분야·키워드와 함께 나이·지역·취업 상태 등 조건도 뽑아 코드표로 검증한다(D24). 결과 분류·키워드는 코드정의서 목록으로 다시 검증해 목록 밖이면 버린다(`understand.ts`, `vocab.ts`). 공공 API에 문장을 보내지 않는 것은 [개인정보 점검표](../../reference/privacy-check.md) |
 | ② 정책 찾기 | `lib/chat/answer.ts` `WIDEN_BELOW = 5`, `lib/sources/policies.ts`(DB 설정이 없으면 온통청년 API), D18 |
 | ③ 필터·순위 | `lib/policy/filter.ts`, `rank.ts` `TOP_N = 5`, `answer.ts` `JUDGE_INPUT_BUDGET = 4_500`, D9 |
 | ④ 자격 판정 | `lib/policy/codeVerdict.ts` + `lib/llm/judge.ts`, 실패 시 `judgeOrSkip`이 "확인 필요"로, D10 |
-| ⑤ 카드·재판정 | `answer.ts` `reJudge` — 앞 턴 조회 조건으로 답한 정책만 다시 판정, D21 |
+| ⑤ 결과 | `answer.ts` — 판정 카드(불가는 화면에서 숨김)·카드별 확인할 조건(`needsInfo`)·나머지 후보 목록(`others`, 최대 30), D24·log/061. 점선 "이어 묻기": 대화창에 더 쓰면 앞 턴 조건·분류(`profile`, `previous`)와 합쳐 ①부터 다시 찾는다(log/060). v7까지의 "재판정"(D21 확인 질문)은 화면에서 없앴다 |
 | 브라우저·로그 | `lib/ui/session.ts`(sessionStorage), `app/api/chat/route.ts`(실패 종류만 로그) |
 | 매일 적재 | `.github/workflows/sync-policies.yml`(매일 03:17 KST). 매일 실행 켜기는 아직(STATUS T13) |
 | 60초 | `route.ts` `maxDuration = 60` |
@@ -42,7 +42,14 @@ SVG는 1단위 = 0.1mm로 그렸다(8pt = 28.2단위, 9pt = 31.8단위). 흑백 
 
 PNG 다시 만들기: SVG의 mm 크기를 단위 수(예: `width="815" height="555"`)로 바꾼 사본을 Edge headless로 찍는다(`--force-device-scale-factor=2.4 --window-size=815,555`, (a) 1956 × 1332px, (b) 1956 × 1116px).
 
-## 그림 3 — 캡처 조건
+## 그림 3 — 캡처 조건 (v8, 2026-12-07)
+
+- https://youth-policy-agent.vercel.app , 질문 "서울 마포구 사는 26살인데 아직 취업 못 했어요. 받을 수 있는 지원금 있어요?"(질문 A + 마포구). 화면 폭 390 CSS px·5배율, 밝은 화면. 뽑힌 조건: 26세·서울 마포구·미취업자. 가상 조건이라 개인정보가 아니다.
+- 첫 카드 "사회복지시설 돌봄보조 인력 지원"(판정 "확인 필요", 라벨 "확인: 학력", "확인: 대상: 여성, 기초생활수급자, 장애인, 기타")만 잘랐다. 라벨은 서버 규칙(`codeVerdict.ts` `needsInfo`)에서 나온다.
+- 81.5 × 52mm(1950 × 1240px, v7과 같은 비율)에 맞추려고 라벨 아래 설명 두 줄("대상 요건이 있다: …")을 잘라 내고 양옆에 흰 여백을 더했다. 글자와 라벨은 바꾸지 않았다. 카드 폭이 약 72mm라 12px 글자가 약 8pt다(계산).
+- 그림 2(a)·(b) PNG는 Linux에서 Noto Sans CJK KR로 다시 찍었다(맑은 고딕 없음, `--force-device-scale-factor` 대신 Playwright 2.4배율). 글꼴이 그림 1과 조금 다르다.
+
+## 그림 3 — 캡처 조건 (v7까지)
 
 - 2026-12-05, https://youth-policy-agent.vercel.app , 질문 A(D2), 조건 26세·마포구·미취업자, 화면 폭 390 CSS px·5배율, 밝은 화면. 가상 조건이라 개인정보가 아니다.
 - 첫 "확인이 필요해요" 카드만 잘랐다. 2쪽 분량을 맞추려고 확인 질문 상자 아래의 "지원 내용"·"자세히 보기" 두 줄을 잘라 내고 카드 아래 테두리를 이어 붙였다(81.5 × 52mm). 글자와 판정 내용은 바꾸지 않았다.
