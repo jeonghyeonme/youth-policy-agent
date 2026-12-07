@@ -170,3 +170,30 @@ test("정책 DB 설정이 있으면 온통청년 대신 DB를 읽고, DB가 실�
   assert.match(down.body.error ?? "", /정책 정보/);
   assertCleanLogs();
 });
+
+test("민감 정보(이름·연봉·상세 주소·전화번호)는 질문 이해 호출 밖으로 나가지 않는다: 공공 API·판정 호출·로그·응답 어디에도 없다", async () => {
+  const leaks = ["홍길동", "3,200", "3200", "망원동", "123-4", "010-1234-5678"];
+  const question = "저는 홍길동이고 연봉 3,200만원 받는 25살이에요. 망원동 123-4에 살아요(010-1234-5678). 월세 지원 있나요?";
+  const sent: string[] = [];
+  const llmBodies: string[] = [];
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    const u = new URL(String(url));
+    if (u.host === "www.youthcenter.go.kr") return (sent.push(decodeURIComponent(u.search)), Response.json(SUBSIDY));
+    if (u.host === "api.groq.com") {
+      llmBodies.push(String(init?.body));
+      // 이해 단계는 사용자가 말한 대로 민감 정보 종류를 표시하고, 숫자 든 단어를 섞어 보낸다(코드가 걸러야 한다)
+      return llmBodies.length === 1
+        ? llmJson({ major: "주거", terms: ["월세", "연봉3200만원", "123-4"], age: 25, sensitive: ["이름", "소득 금액", "주소"] })
+        : allPossible(String(init?.body));
+    }
+    throw new Error(`예상 밖 호출: ${u.host}`);
+  }) as typeof fetch;
+  const res = await POST(new Request("http://test/api/chat", { method: "POST", body: JSON.stringify({ question, profile: { age: 25 } }) }));
+  const body = await res.json();
+  assert.equal(res.status, 200);
+  assert.deepEqual(body.sensitive, ["소득 금액", "이름", "주소"]);
+  assert.ok(llmBodies.length > 1, "판정 호출이 있어야 판정 쪽 누출을 볼 수 있다");
+  assert.ok(llmBodies[0].includes("홍길동"), "질문 문장은 이해 호출에만 간다(알려진 한계)");
+  const outside = { 공공API: sent.join("\n"), 판정호출: llmBodies.slice(1).join("\n"), 로그: logs.join("\n"), 응답: JSON.stringify(body) };
+  for (const [where, text] of Object.entries(outside)) for (const leak of leaks) assert.ok(!text.includes(leak), `${where}에 ${leak}`);
+});
