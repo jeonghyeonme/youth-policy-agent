@@ -77,8 +77,8 @@ function ChatScreen({ initial }: { initial: Saved }) {
   );
 
   return (
-    <div className="flex min-h-screen flex-1 flex-col bg-white text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
-      <header className={`flex flex-wrap items-center justify-between gap-4 px-6 py-3.5 ${empty ? "" : "border-b border-zinc-100 dark:border-zinc-900"}`}>
+    <div className="flex min-h-screen flex-1 flex-col bg-white text-zinc-900">
+      <header className={`flex flex-wrap items-center justify-between gap-4 px-6 py-3.5 ${empty ? "" : "border-b border-zinc-100"}`}>
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-teal-800">
             <Shield className="text-white" />
@@ -89,7 +89,7 @@ function ChatScreen({ initial }: { initial: Saved }) {
           type="button"
           onClick={() => update(EMPTY)}
           disabled={saved.turns.length === 0 || pending !== null}
-          className="flex min-h-10 items-center gap-1.5 rounded-full border border-zinc-200 px-3.5 text-sm text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900"
+          className="flex min-h-10 items-center gap-1.5 rounded-full border border-zinc-200 px-3.5 text-sm text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
             <path d="M12 5v14M5 12h14" />
@@ -104,7 +104,7 @@ function ChatScreen({ initial }: { initial: Saved }) {
             <div className="flex w-full max-w-[720px] flex-col gap-7">
               <div className="flex flex-col gap-2.5 text-center">
                 <h1 className="text-[32px] font-bold leading-snug tracking-tight">어떤 지원이 필요하세요?</h1>
-                <p className="leading-relaxed text-zinc-600 dark:text-zinc-400">
+                <p className="leading-relaxed text-zinc-600">
                   상황을 편하게 말해 주세요. 나이·사는 곳·취업 상태처럼 말씀에 들어 있는 조건으로 받을 수 있는 청년 정책을 추천해 드려요.
                 </p>
               </div>
@@ -115,10 +115,10 @@ function ChatScreen({ initial }: { initial: Saved }) {
                     key={e.text}
                     type="button"
                     onClick={() => send(e.text)}
-                    className="flex flex-col items-start gap-1.5 rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-3.5 text-left hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:bg-zinc-800"
+                    className="flex flex-col items-start gap-1.5 rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-3.5 text-left hover:border-zinc-300 hover:bg-zinc-100"
                   >
-                    <span className="text-[13px] font-bold text-teal-800 dark:text-teal-400">{e.topic}</span>
-                    <span className="text-sm leading-normal text-zinc-700 dark:text-zinc-300">{e.text}</span>
+                    <span className="text-[13px] font-bold text-teal-800">{e.topic}</span>
+                    <span className="text-sm leading-normal text-zinc-700">{e.text}</span>
                   </button>
                 ))}
               </div>
@@ -139,7 +139,7 @@ function ChatScreen({ initial }: { initial: Saved }) {
                     {t.result.ok ? (
                       <Reply data={t.result.data} reJudged={Boolean(t.answered || t.extra)} />
                     ) : (
-                      <p className="rounded-2xl bg-orange-50 px-4 py-3 text-orange-900 dark:bg-orange-950 dark:text-orange-100">{t.result.message}</p>
+                      <p className="rounded-2xl bg-orange-50 px-4 py-3 text-orange-900">{t.result.message}</p>
                     )}
                   </Assistant>
                 </li>
@@ -154,7 +154,7 @@ function ChatScreen({ initial }: { initial: Saved }) {
             </ol>
             <div ref={bottom} />
           </main>
-          <div className="sticky bottom-0 flex justify-center bg-gradient-to-b from-white/0 to-white to-30% px-6 pb-5 pt-3 dark:from-zinc-950/0 dark:to-zinc-950">
+          <div className="sticky bottom-0 flex justify-center bg-gradient-to-b from-white/0 to-white to-30% px-6 pb-5 pt-3">
             <div className="flex w-full max-w-[760px] flex-col gap-2">
               {composer}
               <p className="text-center text-xs text-zinc-500">최종 자격은 각 운영 기관이 정해요. 신청 전에 공고를 꼭 확인하세요.</p>
@@ -178,13 +178,13 @@ function Progress({ since }: { since: number }) {
     <div className="flex flex-col gap-1.5 pt-1 text-sm" aria-live="polite">
       <ol className="flex flex-col gap-1">
         {stagesAt(elapsed).map((s) => (
-          <li key={s.label} className={s.state === "next" ? "text-zinc-400 dark:text-zinc-600" : s.state === "now" ? "font-medium" : "text-zinc-500"}>
+          <li key={s.label} className={s.state === "next" ? "text-zinc-400" : s.state === "now" ? "font-medium" : "text-zinc-500"}>
             <span aria-hidden className="inline-block w-5">{s.state === "done" ? "✓" : s.state === "now" ? "…" : "·"}</span>
             {s.label}
           </li>
         ))}
       </ol>
-      <p className="text-zinc-500">{Math.floor(elapsed / 1000)}초 지났어요. 보통 20~30초 걸려요.</p>
+      <p className="text-zinc-500">{Math.floor(elapsed / 1000)}초 지났어요. 보통 10~20초 걸려요.</p>
     </div>
   );
 }
@@ -201,7 +201,7 @@ function Shield({ className }: { className: string }) {
 function Composer({ value, onChange, onSubmit, canSend, rows, placeholder }: { value: string; onChange: (v: string) => void; onSubmit: () => void; canSend: boolean; rows: number; placeholder: string }) {
   return (
     <form
-      className="flex items-end gap-2.5 rounded-3xl border border-zinc-300 bg-white py-2.5 pl-[18px] pr-2.5 shadow-[0_4px_20px_rgba(24,24,27,0.06)] focus-within:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900"
+      className="flex items-end gap-2.5 rounded-3xl border border-zinc-300 bg-white py-2.5 pl-[18px] pr-2.5 shadow-[0_4px_20px_rgba(24,24,27,0.06)] focus-within:border-zinc-500"
       onSubmit={(e) => {
         e.preventDefault();
         onSubmit();
@@ -224,7 +224,7 @@ function Composer({ value, onChange, onSubmit, canSend, rows, placeholder }: { v
       />
       <div className="flex flex-col items-end gap-1">
         {value.length > 0 && <span className="text-xs text-zinc-500">{value.length} / {MAX}</span>}
-        <button type="submit" disabled={!canSend} aria-label="보내기" className="flex h-11 w-11 items-center justify-center rounded-full bg-zinc-900 text-white disabled:opacity-30 dark:bg-zinc-100 dark:text-zinc-900">
+        <button type="submit" disabled={!canSend} aria-label="보내기" className="flex h-11 w-11 items-center justify-center rounded-full bg-zinc-900 text-white disabled:opacity-30">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M12 19V5M5 12l7-7 7 7" />
           </svg>
@@ -235,12 +235,12 @@ function Composer({ value, onChange, onSubmit, canSend, rows, placeholder }: { v
 }
 
 function UserBubble({ turn }: { turn: Saved["turns"][number] }) {
-  const cls = "max-w-[80%] self-end rounded-[20px] bg-zinc-100 px-[18px] py-3 leading-relaxed dark:bg-zinc-800";
+  const cls = "max-w-[80%] self-end rounded-[20px] bg-zinc-100 px-[18px] py-3 leading-relaxed";
   if (!turn.answered && !turn.extra) return <p className={cls}>{turn.question}</p>;
   return (
     <div className={cls}>
       <p>추가 정보를 알려 드렸어요</p>
-      <ul className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+      <ul className="mt-1 text-sm text-zinc-600">
         {turn.answered?.map((a) => (
           <li key={a.name}>
             {a.name}: {a.answer}
@@ -255,8 +255,8 @@ function UserBubble({ turn }: { turn: Saved["turns"][number] }) {
 function Assistant({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex items-start gap-3.5">
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-teal-50 dark:bg-teal-950">
-        <Shield className="text-teal-800 dark:text-teal-400" />
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-teal-50">
+        <Shield className="text-teal-800" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-5">{children}</div>
     </div>
@@ -276,16 +276,16 @@ function Reply({ data, reJudged }: { data: ChatResponse; reJudged: boolean }) {
 
       {shown.length > 0 && (
         <Section dot="bg-teal-700" title={`찾은 정책 ${shown.length}건`}>
-          <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">신청할 수 있는지는 공고에서 직접 확인해 주세요. 노란 표시는 공고에서 더 확인해야 할 조건이에요.</p>
+          <p className="text-sm leading-relaxed text-zinc-600">신청할 수 있는지는 공고에서 직접 확인해 주세요. 노란 표시는 공고에서 더 확인해야 할 조건이에요.</p>
           {shown.map((c) => (
-            <article key={c.id} className="flex flex-col gap-2 rounded-2xl border border-zinc-200 px-[18px] py-4 dark:border-zinc-800">
+            <article key={c.id} className="flex flex-col gap-2 rounded-2xl border border-zinc-200 px-[18px] py-4">
               <div className="flex flex-wrap items-baseline justify-between gap-3">
                 <h3 className="font-bold">{c.name}</h3>
                 <Deadline card={c} />
               </div>
               {c.operator && <p className="text-[13px] text-zinc-500">{c.operator}</p>}
               <Needs needs={c.needs ?? []} />
-              <p className="text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">{c.reason}</p>
+              <p className="text-sm leading-relaxed text-zinc-700">{c.reason}</p>
               <Link card={c} />
             </article>
           ))}
@@ -293,12 +293,12 @@ function Reply({ data, reJudged }: { data: ChatResponse; reJudged: boolean }) {
       )}
 
       {others.length > 0 && (
-        <details className="border-t border-zinc-100 pt-3.5 dark:border-zinc-900">
+        <details className="border-t border-zinc-100 pt-3.5">
           <summary className="flex cursor-pointer items-center gap-2 text-[15px] font-bold">
             <span className="h-2 w-2 rounded-full bg-zinc-400" />
             다른 정책 {others.length}건 더 보기
           </summary>
-          <ul className="mt-2.5 flex flex-col divide-y divide-zinc-100 dark:divide-zinc-900">
+          <ul className="mt-2.5 flex flex-col divide-y divide-zinc-100">
             {others.map((o) => (
               <li key={o.id} className="flex flex-col gap-1.5 py-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -316,11 +316,11 @@ function Reply({ data, reJudged }: { data: ChatResponse; reJudged: boolean }) {
       )}
 
       {data.askMore.length > 0 && data.cards.length > 0 && (
-        <div className="flex flex-col gap-2.5 rounded-2xl bg-teal-50/60 px-[18px] py-4 dark:bg-teal-950/40">
+        <div className="flex flex-col gap-2.5 rounded-2xl bg-teal-50/60 px-[18px] py-4">
           <p className="text-[15px] leading-relaxed">지금 알려 주신 정보로는 이게 최선이에요. 아래 정보를 알려 주시면 더 많고 정확한 정책을 찾아 드릴 수 있어요.</p>
           <ul className="flex flex-wrap gap-1.5">
             {data.askMore.map((a) => (
-              <li key={a} className="rounded-full border border-teal-200 bg-white px-3 py-1.5 text-[13px] dark:border-teal-900 dark:bg-zinc-900">
+              <li key={a} className="rounded-full border border-teal-200 bg-white px-3 py-1.5 text-[13px]">
                 {a}
               </li>
             ))}
@@ -354,7 +354,7 @@ function Lead({ data, reJudged }: { data: ChatResponse; reJudged: boolean }) {
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[13px] text-zinc-500">읽은 조건</span>
           {data.conditions.map((c) => (
-            <span key={c} className="rounded-full bg-zinc-100 px-2.5 py-1 text-[13px] font-medium dark:bg-zinc-800">
+            <span key={c} className="rounded-full bg-zinc-100 px-2.5 py-1 text-[13px] font-medium">
               {c}
             </span>
           ))}
@@ -403,7 +403,7 @@ const Deadline = ({ card }: { card: Pick<Card, "applyEnd"> }) => <span className
 function Link({ card, small }: { card: Pick<Card, "url">; small?: boolean }) {
   if (!card.url) return null;
   return (
-    <a href={card.url} target="_blank" rel="noopener noreferrer" className={`font-medium text-teal-800 hover:text-teal-950 hover:underline dark:text-teal-400 ${small ? "text-[13px]" : "text-sm"}`}>
+    <a href={card.url} target="_blank" rel="noopener noreferrer" className={`font-medium text-teal-800 hover:text-teal-950 hover:underline ${small ? "text-[13px]" : "text-sm"}`}>
       공고 확인하기 ↗
     </a>
   );
@@ -415,7 +415,7 @@ function Needs({ needs }: { needs: string[] }) {
   return (
     <ul className="flex flex-wrap items-center gap-1.5" aria-label="공고에서 확인할 조건">
       {needs.map((n) => (
-        <li key={n} className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[12px] font-medium text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+        <li key={n} className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[12px] font-medium text-amber-900">
           확인: {n}
         </li>
       ))}
