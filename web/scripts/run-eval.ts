@@ -90,6 +90,7 @@ for (const c of cases) {
         fetchPolicies: source.fetch,
         similarPolicies: source.similar,
         today: new Date(),
+        judgeTogether: llm.provider.judgeTogether,
         trace: (t) => (trace = t),
       },
     );

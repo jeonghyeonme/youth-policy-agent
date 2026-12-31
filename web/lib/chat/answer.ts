@@ -1,8 +1,7 @@
 // 질문 한 턴: 이해(LLM, 조건 뽑기 포함) → 정책 조회 → 필터·순위(D9) → 코드 판정 + 서술형 판정(D10) → 추천·비추천 카드(D24).
 // 이어지는 대화(D21, D24): 고른 확인 질문 답과 추가 정보로 그 정책들만 다시 판정한다(reJudge). 새 검색 없이 앞 턴 요청을 다시 쓴다.
 // 외부 호출(정책 조회, LLM)은 인자로 받는다. 테스트는 가짜를 넣는다.
-import { LlmError, RateLimitError } from "../llm/client.ts";
-import type { ChatJson } from "../llm/client.ts";
+import type { ChatJson, LlmError, RateLimitError } from "../llm/client.ts";
 import { DbError } from "../db/read.ts";
 import type { SimilarQuery } from "../db/read.ts";
 import { estimateTokens, judge, judgeMessages } from "../llm/judge.ts";
@@ -29,6 +28,10 @@ export type Deps = {
   today: Date;
   /** 판정 캐시(log/065). 서버(route)가 인스턴스 하나에 하나를 둔다. 없으면 매번 판정한다(테스트·평가) */
   judgeCache?: TtlCache<Judgement>;
+  /** 판정을 한 요청으로 묶을지. 업체 표(Provider.judgeTogether)를 따른다 */
+  judgeTogether?: boolean;
+  /** 판정 요청이 실패하면 이유를 받는다. 서버(route)가 종류만 로그에 남긴다 */
+  onJudgeFailure?: (failures: (LlmError | RateLimitError)[]) => void;
   /** 평가 스크립트용. 필터를 통과한 정책 전체, 판정에 넘긴 정책, 유사 검색으로만 들어온 정책 번호를 받는다. 응답 형식(D14)은 바꾸지 않는다. */
   trace?: (t: { matched: Policy[]; picked: Policy[]; similar?: string[] }) => void;
 };
@@ -73,20 +76,18 @@ const similarOrSkip = async (deps: Deps, allTerms: string[], zipCd: string): Pro
   }
 };
 
-const MISSING: Judgement = { verdict: "확인 필요", reason: "판정 결과를 받지 못했다", askUser: null };
+const SKIPPED: Judgement = { verdict: "확인 필요", reason: "지금은 자격 판정을 하지 못했어요. 원문 조건을 확인해 주세요", askUser: null };
 
 /**
- * 판정 단계가 실패해도(한도·시간 초과·이상한 응답) 찾은 정책은 보여 준다(T10).
- * 서버 코드 판정만 남기고 나머지는 "확인 필요"로 둔다. 잘못된 "가능"을 만들지 않는 쪽이다(D10). 실패했는지도 알려 준다(D24 C).
+ * 판정이 실패해도(한도·시간 초과·이상한 응답) 찾은 정책은 보여 준다(T10). 성공한 판정은 그대로 쓴다(log/073).
+ * 실패한 정책은 서버 코드 판정만 남기고 "확인 필요"로 둔다. 잘못된 "가능"을 만들지 않는 쪽이다(D10).
+ * 하나도 판정하지 못했을 때만 failed다(D24 C).
  */
-const judgeOrSkip = async (...args: Parameters<typeof judge>): Promise<{ judged: Map<string, Judgement>; failed: boolean }> => {
-  try {
-    return { judged: await judge(...args), failed: false };
-  } catch (e) {
-    if (!(e instanceof LlmError || e instanceof RateLimitError)) throw e;
-    const skipped: Judgement = { verdict: "확인 필요", reason: "지금은 자격 판정을 하지 못했어요. 원문 조건을 확인해 주세요", askUser: null };
-    return { judged: new Map(args[1].map((p) => [p.id, skipped])), failed: true };
-  }
+const judgeOrSkip = async (profile: Profile, policies: readonly Policy[], deps: Deps, answered?: Answered): Promise<{ judged: Map<string, Judgement>; failed: boolean }> => {
+  if (policies.length === 0) return { judged: new Map(), failed: false };
+  const { judged, failures } = await judge(profile, policies, deps.chat, { answered, today: deps.today, cache: deps.judgeCache, together: deps.judgeTogether });
+  if (failures.length > 0) deps.onJudgeFailure?.(failures);
+  return { judged: new Map(policies.map((p) => [p.id, judged.get(p.id) ?? SKIPPED])), failed: judged.size === 0 };
 };
 
 /** 접는 목록에 보낼 나머지 후보 수 상한. 응답 크기를 묶어 둔다(log/061) */
@@ -194,8 +195,8 @@ export const answer = async (req: ChatRequest, deps: Deps): Promise<ChatResponse
 
   deps.trace?.({ matched, picked, similar: fromSimilar.map((p) => p.id) });
 
-  const { judged, failed } = picked.length > 0 ? await judgeOrSkip(profile, picked, deps.chat, undefined, deps.today, deps.judgeCache) : { judged: new Map<string, Judgement>(), failed: false };
-  const cards = picked.map((p) => toCard(p, merge(codeCheck(p, pp), judged.get(p.id) ?? MISSING), pp));
+  const { judged, failed } = await judgeOrSkip(profile, picked, deps);
+  const cards = picked.map((p) => toCard(p, merge(codeCheck(p, pp), judged.get(p.id)!), pp));
   // 판정하지 않은 나머지(log/061): 코드로 확실히 안 맞는("불가") 정책은 빼고 순위순으로
   const pickedIds = new Set(picked.map((p) => p.id));
   const rest = matched.filter((p) => !pickedIds.has(p.id) && codeCheck(p, pp)?.verdict !== "불가");
@@ -245,10 +246,10 @@ export const reJudge = async (req: ChatRequest & { followUp: FollowUp }, deps: D
   const answered: Answered = new Map(toJudge.map((p) => [p.id, resolved.get(p.id)!.rest.map(({ question, answer }) => ({ question, answer }))]));
   deps.trace?.({ matched: policies, picked: toJudge });
 
-  const { judged, failed } = toJudge.length > 0 ? await judgeOrSkip(profile, toJudge, deps.chat, answered, deps.today, deps.judgeCache) : { judged: new Map<string, Judgement>(), failed: false };
+  const { judged, failed } = await judgeOrSkip(profile, toJudge, deps, answered);
   const cards = policies.map((p) => {
     const { code } = resolved.get(p.id)!;
-    return toCard(p, code?.verdict === "불가" ? code : merge(code, judged.get(p.id) ?? MISSING), pp);
+    return toCard(p, code?.verdict === "불가" ? code : merge(code, judged.get(p.id)!), pp);
   });
   return respond({ query: { ...query, terms: [] }, matched: cards.length, cards, more: 0, others: [] }, profile, found.sensitive, failed);
 };

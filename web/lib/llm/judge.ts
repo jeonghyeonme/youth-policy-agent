@@ -7,6 +7,7 @@ import { CODE_NAMES } from "../policy/codes.ts";
 import { medianIncomeTable } from "../policy/medianIncome.ts";
 import type { Policy, Verdict } from "../policy/types.ts";
 import type { TtlCache } from "../sources/cache.ts";
+import { LlmError, RateLimitError } from "./client.ts";
 import type { ChatJson, Message } from "./client.ts";
 
 export type Judgement = { verdict: Verdict; reason: string; askUser: string | null };
@@ -110,30 +111,50 @@ const cacheKey = (profile: Profile, policy: Policy, answered: Answered | undefin
     .update(JSON.stringify([today ? ymd(today) : null, describeProfile(profile), profile.householdSize ?? null, policyForLlm(policy), answered?.get(policy.id) ?? null]))
     .digest("hex");
 
+export type JudgeOptions = {
+  answered?: Answered;
+  today?: Date;
+  /** 있으면 같은 입력의 판정을 다시 부르지 않는다. "받지 못했다"는 저장하지 않는다 */
+  cache?: TtlCache<Judgement>;
+  /** true면 남은 정책을 한 요청에 넣는다(Provider.judgeTogether, log/073) */
+  together?: boolean;
+};
+
 /**
- * 정책마다 따로, 동시에 판정한다(log/065). 5건을 한 번에 넣으면 LLM이 긴 답(추론 포함 약 2,500토큰)을 이어 써야 해서
- * 느리다. 따로 부르면 기다리는 시간은 가장 느린 한 건이다. 하나라도 실패하면 전체가 실패한다(judgeOrSkip이 받는다).
- * cache가 있으면 같은 입력의 판정을 다시 부르지 않는다. "받지 못했다"는 저장하지 않는다.
+ * 기본은 정책마다 따로, 동시에 판정한다(log/065). 5건을 한 번에 넣으면 LLM이 긴 답(추론 포함 약 2,500토큰)을 이어 써야 해서
+ * 느리다. 따로 부르면 기다리는 시간은 가장 느린 한 건이다. 분당 한도가 작은 업체는 together로 묶는다.
+ * 실패한 요청의 정책은 judged에 없고 이유가 failures에 있다. 성공한 판정은 버리지 않는다(log/073).
  */
 export const judge = async (
   profile: Profile,
   policies: readonly Policy[],
   chat: ChatJson,
-  answered?: Answered,
-  today?: Date,
-  cache?: TtlCache<Judgement>,
-): Promise<Map<string, Judgement>> => {
-  const one = async (p: Policy): Promise<[string, Judgement]> => {
-    const key = cache ? cacheKey(profile, p, answered, today) : null;
-    const hit = key ? cache!.get(key) : undefined;
-    if (hit) return [p.id, hit];
-    const qa = answered?.get(p.id);
-    const own: Answered | undefined = qa ? new Map([[p.id, qa]]) : undefined;
-    const j = parseJudgements((await chat(judgeMessages(profile, [p], own, today))).json, [p.id]).get(p.id)!;
-    if (key && j.reason !== NOT_RECEIVED) cache!.set(key, j);
-    return [p.id, j];
+  { answered, today, cache, together = false }: JudgeOptions = {},
+): Promise<{ judged: Map<string, Judgement>; failures: (LlmError | RateLimitError)[] }> => {
+  const judged = new Map<string, Judgement>();
+  const keyOf = (p: Policy) => cacheKey(profile, p, answered, today);
+  const left = policies.filter((p) => {
+    const hit = cache?.get(keyOf(p));
+    if (hit) judged.set(p.id, hit);
+    return !hit;
+  });
+
+  const request = async (group: readonly Policy[]) => {
+    const own: Answered = new Map(group.flatMap((p) => (answered?.has(p.id) ? [[p.id, answered.get(p.id)!] as const] : [])));
+    const results = parseJudgements((await chat(judgeMessages(profile, group, own, today))).json, group.map((p) => p.id));
+    for (const p of group) {
+      const j = results.get(p.id)!;
+      judged.set(p.id, j);
+      if (j.reason !== NOT_RECEIVED) cache?.set(keyOf(p), j);
+    }
   };
-  return new Map(await Promise.all(policies.map(one)));
+  const groups = together && left.length > 0 ? [left] : left.map((p) => [p]);
+  const failures = (await Promise.allSettled(groups.map(request))).flatMap((r) => {
+    if (r.status === "fulfilled") return [];
+    if (r.reason instanceof LlmError || r.reason instanceof RateLimitError) return [r.reason];
+    throw r.reason;
+  });
+  return { judged, failures };
 };
 
 /** 프롬프트 토큰 대략값. 실측 o200k 기준 한국어 1글자 0.46~0.66토큰(log/012). 넉넉히 0.7로 센다. */

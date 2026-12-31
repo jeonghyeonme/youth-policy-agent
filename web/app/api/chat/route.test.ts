@@ -71,7 +71,7 @@ test("같은 조건으로 다시 물으면 판정은 서버 메모리 캐시에�
   stub(() => Response.json(SUBSIDY), (n, body) => (++llmCalls, n === 1 ? understood() : allPossible(body)));
   const first = await post("11140", 33);
   const judged = llmCalls;
-  assert.ok(judged > 1);
+  assert.equal(judged, 2, "이해 1회 + Groq는 정책을 묶어 판정 1회(log/073)");
   stub(() => Response.json(SUBSIDY), (n, body) => (++llmCalls, n === 1 ? understood() : allPossible(body)));
   const second = await post("11140", 33);
   assert.equal(llmCalls - judged, 1);
@@ -84,7 +84,7 @@ test("LLM이 질문을 되풀이한 JSON 아닌 답을 주면 502, 로그에는 
   const { status, body } = await post("11170");
   assert.equal(status, 502);
   assert.match(body.error ?? "", /AI 응답/);
-  assert.deepEqual(logs, ["chat failed: LlmError"]);
+  assert.deepEqual(logs, ["chat failed: LlmError (groq 응답이 JSON이 아니다)"]);
   assertCleanLogs();
 });
 
@@ -134,7 +134,8 @@ test("판정 단계만 실패하면 찾은 정책은 보여 주고, 잘못된 '�
     assert.ok(cards.every((c) => c.verdict !== "가능"), sgg);
     assert.ok(cards.some((c) => /자격 판정을 하지 못했어요/.test(c.reason)), sgg);
   }
-  assert.deepEqual(logs, []);
+  assert.deepEqual(logs, ["judge failed: RateLimitError", "judge failed: LlmError (groq HTTP 500)", "judge failed: LlmError (groq 응답이 JSON이 아니다)"]);
+  assertCleanLogs();
 });
 
 test("키가 없으면 500 설정 안내, 요청이 이상하면 400", async () => {
