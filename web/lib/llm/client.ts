@@ -18,6 +18,9 @@ export class RateLimitError extends Error {
 /** LLM 호출 실패(HTTP 오류, 시간 초과, 연결 실패, 내용 없음, JSON 아님). 메시지에 응답 내용을 넣지 않는다(사용자 질문이 되풀이될 수 있다) */
 export class LlmError extends Error {}
 
+/** 로그에 남길 실패 종류. 운영 빌드는 클래스 이름을 줄이므로 글자로 적는다. LlmError 문구에는 업체와 오류 종류만 있다(위) */
+export const llmFailureKind = (e: LlmError | RateLimitError): string => (e instanceof RateLimitError ? "RateLimitError" : `LlmError (${e.message})`);
+
 /** 추론 강도. 추론 토큰도 분당 한도를 먹는 것으로 보인다(log/029). */
 export type ReasoningEffort = "low" | "medium" | "high";
 
@@ -35,11 +38,13 @@ export type Provider = {
   reasoning: "reasoning_effort" | "reasoning_object";
   /** false면 temperature를 보내지 않는다. OpenAI 추론 모델은 기본값(1) 말고는 받지 않는다(문서 기준, 실측 전) */
   temperature?: false;
+  /** true면 정책들을 한 요청으로 판정한다. 정책마다 보내면 지시문이 정책 수만큼 들어가 무료 분당 한도(약 8,000토큰)를 넘는다(log/073) */
+  judgeTogether?: true;
 };
 
 /** 엔드포인트는 각 업체 문서(2026-12-03 확인). JSON 모드는 Groq만 실측했다(나머지는 parseJsonContent가 코드 블록도 읽는다). */
 export const PROVIDERS: Readonly<Record<ProviderId, Provider>> = {
-  groq: { id: "groq", url: "https://api.groq.com/openai/v1/chat/completions", defaultModel: "openai/gpt-oss-120b", keyEnv: "GROQ_API_KEY", reasoning: "reasoning_effort" },
+  groq: { id: "groq", url: "https://api.groq.com/openai/v1/chat/completions", defaultModel: "openai/gpt-oss-120b", keyEnv: "GROQ_API_KEY", reasoning: "reasoning_effort", judgeTogether: true },
   gemini: { id: "gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", defaultModel: null, keyEnv: "GEMINI_API_KEY", reasoning: "reasoning_effort" },
   openrouter: { id: "openrouter", url: "https://openrouter.ai/api/v1/chat/completions", defaultModel: null, keyEnv: "OPENROUTER_API_KEY", reasoning: "reasoning_object" },
   nvidia: { id: "nvidia", url: "https://integrate.api.nvidia.com/v1/chat/completions", defaultModel: "openai/gpt-oss-120b", keyEnv: "NVIDIA_API_KEY", reasoning: "reasoning_effort" },

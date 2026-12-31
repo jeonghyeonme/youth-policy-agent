@@ -41,5 +41,6 @@ const result = await answer(req, {
   },
   fetchPolicies: source.fetch,
   today: new Date(),
+  judgeTogether: llm.provider.judgeTogether,
 });
 console.log(JSON.stringify({ question: key, seconds: (Date.now() - started) / 1000, provider: llm.provider.id, model: llm.model, source: source.kind, usage, result }, null, 2));

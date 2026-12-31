@@ -6,7 +6,7 @@ import type { Deps } from "./answer.ts";
 import { BadRequest, parseChatRequest } from "./validate.ts";
 import type { ChatRequest } from "./types.ts";
 import { DbError } from "../db/read.ts";
-import { LlmError } from "../llm/client.ts";
+import { LlmError, RateLimitError } from "../llm/client.ts";
 import type { ChatJson, Message } from "../llm/client.ts";
 import { estimateTokens, judgeMessages, parseJudgements } from "../llm/judge.ts";
 import type { Judgement } from "../llm/judge.ts";
@@ -441,6 +441,41 @@ test("판정 캐시(log/065): 같은 조건·같은 정책이면 판정을 다�
   const retry = fakeChat(understanding);
   await answer(REQ_A, { ...deps(retry.chat, () => subsidyPage), judgeCache: blankCache });
   assert.ok(retry.calls.length > 1, "'판정 결과를 받지 못했다'는 저장하지 않는다");
+});
+
+test("한 요청으로 묶어 판정(log/073): 정책이 몇 건이든 판정 1회이고 정책마다 판정이 나온다. 캐시에 있는 정책은 뺀다", async () => {
+  const understanding = { major: "일자리", keyword: "보조금", terms: ["지원금"] };
+  const { chat, calls } = fakeChat(understanding);
+  const judgeCache = createTtlCache<Judgement>(60_000);
+  const res = await answer(REQ_A, { ...deps(chat, () => subsidyPage), judgeCache, judgeTogether: true });
+  assert.equal(calls.length, 2);
+  assert.equal(res.cards.length, 5);
+  assert.equal(res.status, "ok");
+  for (const c of res.cards) assert.ok(calls[1][1].content.includes(c.id), c.name);
+  const again = fakeChat(understanding);
+  await answer(REQ_A, { ...deps(again.chat, () => subsidyPage), judgeCache, judgeTogether: true });
+  assert.equal(again.calls.length, 1);
+});
+
+test("판정 일부만 실패하면(log/073) 성공한 판정은 쓰고 캐시하며, 실패한 정책만 '확인 필요'로 둔다", async () => {
+  const understanding = { major: "일자리", keyword: "보조금", terms: ["지원금"] };
+  const { chat } = fakeChat(understanding);
+  let n = 0;
+  const flaky: ChatJson = async (m, o) => {
+    if (++n === 3) throw new RateLimitError(5);
+    return chat(m, o);
+  };
+  const judgeCache = createTtlCache<Judgement>(60_000);
+  const failures: Error[] = [];
+  const res = await answer(REQ_A, { ...deps(flaky, () => subsidyPage), judgeCache, onJudgeFailure: (f) => failures.push(...f) });
+  assert.equal(res.status, "ok");
+  const skipped = res.cards.filter((c) => /자격 판정을 하지 못했어요/.test(c.reason));
+  assert.equal(skipped.length, 1);
+  assert.ok(!skipped[0].recommend);
+  assert.equal(failures.length, 1);
+  const retry = fakeChat(understanding);
+  await answer(REQ_A, { ...deps(retry.chat, () => subsidyPage), judgeCache });
+  assert.equal(retry.calls.length, 2, "이해 1회 + 실패했던 정책 1회");
 });
 
 test("D24 요청 검증: 조건은 모두 선택이고, 있으면 형식을 본다. 다시 판정은 답이나 추가 정보 중 하나가 있어야 한다", () => {
